@@ -1,0 +1,53 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="layout :: content">
+  <head>
+    <title>Airlines - Airline Information System</title>
+  </head>
+  <body>
+    <div th:fragment="content">
+      <div class="row">
+        <div class="col-md-12">
+          <h2>Airline Directory</h2>
+
+          <div th:if="${error}" class="alert alert-danger" role="alert">
+            <span th:text="${error}"></span>
+          </div>
+
+          <div th:if="${airlines}" class="mt-4">
+            <h3>All Airlines</h3>
+            <div th:if="${#lists.isEmpty(airlines)}" class="alert alert-info">
+              No airlines found.
+            </div>
+            <div th:if="${!#lists.isEmpty(airlines)}" class="table-responsive">
+              <table class="table table-striped">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>IATA</th>
+                    <th>ICAO</th>
+                    <th>Country</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr th:each="airline : ${airlines}">
+                    <td th:text="${airline.name}"></td>
+                    <td><code th:text="${airline.iata}"></code></td>
+                    <td><code th:text="${airline.icao}"></code></td>
+                    <td th:text="${airline.country}"></td>
+                    <td>
+                      <span
+                        th:class="${airline.status == 'active' ? 'badge bg-success' : 'badge bg-secondary'}"
+                        th:text="${airline.status}"
+                      ></span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

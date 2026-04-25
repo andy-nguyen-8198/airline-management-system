@@ -1,0 +1,28 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="layout :: content">
+  <head>
+    <title>Error - Airline Information System</title>
+  </head>
+  <body>
+    <div th:fragment="content">
+      <div class="row">
+        <div class="col-md-12">
+          <div class="alert alert-danger" role="alert">
+            <h4 class="alert-heading">Error!</h4>
+            <p>
+              An error occurred while processing your request. Please try again
+              later.
+            </p>
+            <hr />
+            <p class="mb-0">
+              <a href="/" class="btn btn-primary">Go Home</a>
+              <button onclick="history.back()" class="btn btn-secondary">
+                Go Back
+              </button>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
