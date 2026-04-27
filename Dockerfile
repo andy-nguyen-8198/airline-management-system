@@ -3,9 +3,11 @@ FROM eclipse-temurin:21-jdk-alpine AS builder
 
 WORKDIR /app
 
-# Copy pom.xml and download dependencies
+# Copy pom.xml and Maven wrapper
 COPY pom.xml .
-RUN ./mvnw dependency:go-offline -B
+COPY mvnw .
+COPY .mvn .mvn
+RUN chmod +x ./mvnw && ./mvnw dependency:go-offline -B
 
 # Copy source code
 COPY src ./src
@@ -22,10 +24,12 @@ WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 
 # Copy the jar file from builder stage
-COPY --from=builder /app/target/*.jar app.jar
+COPY --from=builder /app/target/airline-management-system-1.0.0.jar /app/app.jar
 
 # Change ownership
 RUN chown spring:spring app.jar
+
+# ...existing code...
 
 # Switch to non-root user
 USER spring
@@ -33,9 +37,6 @@ USER spring
 # Expose port
 EXPOSE 8080
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/ || exit 1
 
 # Run the application
-ENTRYPOINT ["java", "-jar", "/app.jar"]
+CMD ["java", "-jar", "/app/app.jar"]

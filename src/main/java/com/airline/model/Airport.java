@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 public class Airport {
     private String name;
     private String iata;
-    private String city;
+    private String icao;
     private String country;
     private Double lat;
     private Double lng;

@@ -18,11 +18,22 @@ public class AirportDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class AirportResponse {
+        @JsonProperty("name")
         private String name;
+        
+        @JsonProperty("iata_code")
         private String iata;
-        private String city;
+        
+        @JsonProperty("icao_code")
+        private String icao;
+        
+        @JsonProperty("country_code")
         private String country;
+        
+        @JsonProperty("lat")
         private Double lat;
+        
+        @JsonProperty("lng")
         private Double lng;
     }
 }

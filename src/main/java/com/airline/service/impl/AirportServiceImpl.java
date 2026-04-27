@@ -3,8 +3,9 @@ package com.airline.service.impl;
 import com.airline.model.Airport;
 import com.airline.model.dto.AirportDto;
 import com.airline.service.AirportService;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
@@ -13,28 +14,50 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
-@Slf4j
 public class AirportServiceImpl implements AirportService {
 
+    private static final Logger log = LoggerFactory.getLogger(AirportServiceImpl.class);
+
     private final WebClient webClient;
+
+    @Value("${airlabs.api.key}")
+    private String apiKey;
+
+    public AirportServiceImpl(WebClient webClient) {
+        this.webClient = webClient;
+    }
 
     @Override
     public Mono<List<Airport>> getAllAirports() {
         return webClient.get()
-                .uri("/v9/airports")
+                .uri(uriBuilder -> uriBuilder
+                        .path("/v9/airports")
+                        .queryParam("api_key", apiKey)
+                        .build())
                 .retrieve()
-                .bodyToMono(AirportDto.class)
+                .bodyToMono(String.class)
+                .doOnNext(json -> {
+                    log.info("===== AIRPORT API RESPONSE JSON =====");
+                    log.info(json);
+                    log.info("===== END JSON =====");
+                })
+                .flatMap(json -> webClient.get()
+                        .uri(uriBuilder -> uriBuilder
+                                .path("/v9/airports")
+                                .queryParam("api_key", apiKey)
+                                .build())
+                        .retrieve()
+                        .bodyToMono(AirportDto.class))
                 .map(this::convertToAirports)
                 .doOnError(error -> log.error("Error fetching airports: {}", error.getMessage()));
     }
 
     @Override
-    public Mono<List<Airport>> getAirportsByCity(String city) {
+    public Mono<List<Airport>> getAirportsByName(String name) {
         return getAllAirports()
                 .map(airports -> airports.stream()
-                        .filter(airport -> airport.getCity() != null &&
-                                airport.getCity().toLowerCase().contains(city.toLowerCase()))
+                        .filter(airport -> airport.getName() != null &&
+                                airport.getName().toLowerCase().contains(name.toLowerCase()))
                         .collect(Collectors.toList()));
     }
 
@@ -57,7 +80,7 @@ public class AirportServiceImpl implements AirportService {
         Airport airport = new Airport();
         airport.setName(response.getName());
         airport.setIata(response.getIata());
-        airport.setCity(response.getCity());
+        airport.setIcao(response.getIcao());
         airport.setCountry(response.getCountry());
         airport.setLat(response.getLat());
         airport.setLng(response.getLng());

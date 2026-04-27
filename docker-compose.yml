@@ -1,0 +1,8 @@
+services:
+  airline-app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - AIRLABS_API_KEY=ecbd4e2e-f7e2-4e5a-b150-a79b2bc65d70
+    restart: unless-stopped

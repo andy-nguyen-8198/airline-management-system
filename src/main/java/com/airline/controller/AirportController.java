@@ -5,7 +5,7 @@ import com.airline.service.AirportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;\ư
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import reactor.core.publisher.Mono;
@@ -28,7 +28,7 @@ public class AirportController {
         Mono<List<Airport>> airportsMono;
 
         if (city != null && !city.trim().isEmpty()) {
-            airportsMono = airportService.getAirportsByCity(city.trim());
+            airportsMono = airportService.getAirportsByName(city.trim());
             model.addAttribute("filterType", "city");
             model.addAttribute("filterValue", city);
         } else if (country != null && !country.trim().isEmpty()) {
