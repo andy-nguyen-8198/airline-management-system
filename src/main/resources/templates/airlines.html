@@ -62,8 +62,6 @@
                     <th>Name</th>
                     <th>IATA</th>
                     <th>ICAO</th>
-                    <th>Country</th>
-                    <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -71,13 +69,6 @@
                     <td th:text="${airline.name}"></td>
                     <td><code th:text="${airline.iata}"></code></td>
                     <td><code th:text="${airline.icao}"></code></td>
-                    <td th:text="${airline.country}"></td>
-                    <td>
-                      <span
-                        th:class="${airline.status == 'active' ? 'badge bg-success' : 'badge bg-secondary'}"
-                        th:text="${airline.status}"
-                      ></span>
-                    </td>
                   </tr>
                 </tbody>
               </table>

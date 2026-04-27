@@ -11,6 +11,4 @@ public class Airline {
     private String name;
     private String iata;
     private String icao;
-    private String country;
-    private String status;
 }

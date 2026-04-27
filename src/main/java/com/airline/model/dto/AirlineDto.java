@@ -18,7 +18,7 @@ public class AirlineDto {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class AirlineResponse {
-        @JsonProperty("airline_name")
+        @JsonProperty("name")
         private String name;
 
         @JsonProperty("iata_code")
@@ -26,10 +26,5 @@ public class AirlineDto {
 
         @JsonProperty("icao_code")
         private String icao;
-
-        @JsonProperty("country_name")
-        private String country;
-
-        private String status;
     }
 }

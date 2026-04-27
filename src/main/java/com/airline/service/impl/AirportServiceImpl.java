@@ -35,19 +35,7 @@ public class AirportServiceImpl implements AirportService {
                         .queryParam("api_key", apiKey)
                         .build())
                 .retrieve()
-                .bodyToMono(String.class)
-                .doOnNext(json -> {
-                    log.info("===== AIRPORT API RESPONSE JSON =====");
-                    log.info(json);
-                    log.info("===== END JSON =====");
-                })
-                .flatMap(json -> webClient.get()
-                        .uri(uriBuilder -> uriBuilder
-                                .path("/v9/airports")
-                                .queryParam("api_key", apiKey)
-                                .build())
-                        .retrieve()
-                        .bodyToMono(AirportDto.class))
+                .bodyToMono(AirportDto.class)
                 .map(this::convertToAirports)
                 .doOnError(error -> log.error("Error fetching airports: {}", error.getMessage()));
     }
