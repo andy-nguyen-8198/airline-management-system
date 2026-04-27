@@ -21,16 +21,16 @@ public class AirportController {
 
     @GetMapping("/airports")
     public Mono<String> showAirportsPage(
-            @RequestParam(required = false) String city,
+            @RequestParam(required = false) String name,
             @RequestParam(required = false) String country,
             Model model) {
 
         Mono<List<Airport>> airportsMono;
 
-        if (city != null && !city.trim().isEmpty()) {
-            airportsMono = airportService.getAirportsByName(city.trim());
-            model.addAttribute("filterType", "city");
-            model.addAttribute("filterValue", city);
+        if (name != null && !name.trim().isEmpty()) {
+            airportsMono = airportService.getAirportsByName(name.trim());
+            model.addAttribute("filterType", "name");
+            model.addAttribute("filterValue", name);
         } else if (country != null && !country.trim().isEmpty()) {
             airportsMono = airportService.getAirportsByCountry(country.trim());
             model.addAttribute("filterType", "country");
