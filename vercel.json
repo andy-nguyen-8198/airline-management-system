@@ -2,8 +2,11 @@
   "version": 2,
   "builds": [
     {
-      "src": "Dockerfile",
-      "use": "@vercel/docker"
+      "src": "pom.xml",
+      "use": "@vercel/java",
+      "config": {
+        "mainClass": "com.airline.AirlineApplication"
+      }
     }
   ],
   "routes": [
