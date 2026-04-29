@@ -14,86 +14,172 @@
  See the License for the specific language governing permissions and
  limitations under the License.
 -->
-Contributing to [Apache Maven Wrapper](https://maven.apache.org/wrapper/)
-======================
+# Airline Management System
 
-[![ASF Jira](https://img.shields.io/endpoint?url=https%3A%2F%2Fmaven.apache.org%2Fbadges%2Fasf_jira-MWRAPPER.json)][jira]
-[![Apache License, Version 2.0, January 2004](https://img.shields.io/github/license/apache/maven.svg?label=License)][license]
-[![Maven Central](https://img.shields.io/maven-central/v/org.apache.maven.plugins/maven-wrapper-plugin.svg?label=Maven%20Central)](https://search.maven.org/artifact/org.apache.maven.plugins/maven-wrapper-plugin)
-[![Jenkins Status](https://img.shields.io/jenkins/s/https/ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wrapper/job/master.svg)][build]
-[![Jenkins tests](https://img.shields.io/jenkins/t/https/ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wrapper/job/master.svg)][test-results]
+A comprehensive airline information system built with Spring Boot that provides flight data, airline information, and airport details through integration with the AirLabs API.
 
+## Features
 
-You have found a bug or you have an idea for a cool new feature? Contributing
-code is a great way to give something back to the open source community. Before
-you dig right into the code, there are a few guidelines that we need
-contributors to follow so that we can have a chance of keeping on top of
-things.
+- **Flight Information**: Real-time flight data and status updates
+- **Airline Directory**: Comprehensive airline information and details
+- **Airport Database**: Global airport information and codes
+- **Web Interface**: User-friendly web interface built with Thymeleaf
+- **REST API**: RESTful endpoints for programmatic access
+- **AirLabs Integration**: Live data from AirLabs aviation database
 
-Getting Started
----------------
+## Technology Stack
 
-+ Make sure you have a [JIRA account](https://issues.apache.org/jira/).
-+ Make sure you have a [GitHub account](https://github.com/signup/free).
-+ If you're planning to implement a new feature, it makes sense to discuss your changes
-  on the [dev list][ml-list] first.
-  This way you can make sure you're not wasting your time on something that isn't
-  considered to be in Apache Maven's scope.
-+ Submit a ticket for your issue, assuming one does not already exist.
-  + Clearly describe the issue, including steps to reproduce when it is a bug.
-  + Make sure you fill in the earliest version that you know has the issue.
-+ Fork the repository on GitHub.
+- **Backend**: Spring Boot 3.2.0
+- **Java Version**: Java 21
+- **Frontend**: Thymeleaf templates with Bootstrap
+- **Database**: H2 (in-memory for development)
+- **Build Tool**: Maven
+- **API Integration**: AirLabs API
 
-Making and Submitting Changes
---------------
+## Prerequisites
 
-We accept Pull Requests via GitHub. The [developer mailing list][ml-list] is the
-main channel of communication for contributors.
-There are some guidelines which will make applying PRs easier for us:
-+ Create a topic branch from where you want to base your work (this is usually the master branch).
-  Push your changes to a topic branch in your fork of the repository.
-+ Make commits of logical units.
-+ Respect the original code style: by using the same [codestyle][code-style],
-  patches should only highlight the actual difference, not being disturbed by any formatting issues:
-  + Only use spaces for indentation.
-  + Create minimal diffs - disable on save actions like reformat source code or organize imports.
-    If you feel the source code should be reformatted, create a separate PR for this change.
-  + Check for unnecessary whitespace with `git diff --check` before committing.
-+ Make sure your commit messages are in the proper format. Your commit message should contain the key of the JIRA issue.
+- Java 21 or higher
+- Maven 3.6+
+- AirLabs API key (optional - defaults provided for demo)
+
+## Installation
+
+1. Clone the repository:
+```bash
+git clone https://github.com/andy-nguyen-8198/airline-management-system.git
+cd airline-management-system
 ```
-[MWRAPPER-XXX] - Subject of the JIRA Ticket
- Optional supplemental description.
+
+2. Build the application:
+```bash
+mvn clean install
 ```
-+ Make sure you have added the necessary tests (JUnit/IT) for your changes.
-+ Run all the tests with `mvn -Prun-its verify` to assure nothing else was accidentally broken.
-+ Submit a pull request to the repository in the Apache organization.
-+ Update your JIRA ticket and include a link to the pull request in the ticket.
 
-If you plan to contribute on a regular basis, please consider filing a [contributor license agreement][cla].
+3. Run the application:
+```bash
+mvn spring-boot:run
+```
 
-Making Trivial Changes
-----------------------
+The application will start on `http://localhost:8080`
 
-For changes of a trivial nature to comments and documentation, it is not always
-necessary to create a new ticket in JIRA.  In this case, it is appropriate to
-start the first line of a commit with '(doc)' instead of a ticket number.
+## Configuration
 
-Additional Resources
---------------------
+### AirLabs API Key
 
-+ [Contributing patches](https://maven.apache.org/guides/development/guide-maven-development.html#Creating_and_submitting_a_patch)
-+ [Apache Maven Wrapper project page][jira]
-+ [Contributor License Agreement][cla]
-+ [General GitHub documentation](https://help.github.com/)
-+ [GitHub pull request documentation](https://help.github.com/send-pull-requests/)
-+ [Apache Maven Twitter Account](https://twitter.com/ASFMavenProject)
-+ #Maven IRC channel on freenode.org
+To use live data, set your AirLabs API key as an environment variable:
 
-[jira]: https://issues.apache.org/jira/projects/MWRAPPER/
-[license]: https://www.apache.org/licenses/LICENSE-2.0
-[ml-list]: https://maven.apache.org/mailing-lists.html
-[code-style]: https://maven.apache.org/developers/conventions/code.html
-[cla]: https://www.apache.org/licenses/#clas
-[maven-wiki]: https://cwiki.apache.org/confluence/display/MAVEN/Index
-[test-results]: https://ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wrapper/job/master/lastCompletedBuild/testReport/
-[build]: https://ci-maven.apache.org/job/Maven/job/maven-box/job/maven-wrapper/job/master/
+```bash
+export AIRLABS_API_KEY=your_api_key_here
+```
+
+Or update the `application.properties` file:
+```properties
+airlabs.api.key=your_api_key_here
+```
+
+## API Endpoints
+
+### Airlines
+- `GET /airlines` - List all airlines
+- `GET /airlines/{id}` - Get airline details
+
+### Airports
+- `GET /airports` - List all airports
+- `GET /airports/{id}` - Get airport details
+
+### Flights
+- `GET /flights` - List all flights
+- `GET /flights/{id}` - Get flight details
+
+## Web Interface
+
+The application provides a web interface accessible at the root URL:
+
+- **Home**: `http://localhost:8080/`
+- **Airlines**: `http://localhost:8080/airlines`
+- **Airports**: `http://localhost:8080/airports`
+- **Flights**: `http://localhost:8080/flights`
+
+## Project Structure
+
+```
+airline-management-system/
+├── src/
+│   ├── main/
+│   │   ├── java/com/airline/
+│   │   │   ├── AirlineApplication.java
+│   │   │   ├── config/
+│   │   │   │   └── WebClientConfig.java
+│   │   │   ├── controller/
+│   │   │   │   ├── AirlineController.java
+│   │   │   │   ├── AirportController.java
+│   │   │   │   └── FlightController.java
+│   │   │   ├── model/
+│   │   │   │   ├── Airline.java
+│   │   │   │   ├── Airport.java
+│   │   │   │   ├── Flight.java
+│   │   │   │   └── dto/
+│   │   │   ├── service/
+│   │   │   │   ├── AirlineService.java
+│   │   │   │   ├── AirportService.java
+│   │   │   │   ├── FlightService.java
+│   │   │   │   └── impl/
+│   │   │   └── config/
+│   │   └── resources/
+│   │       ├── application.properties
+│   │       ├── data.sql
+│   │       ├── static/css/
+│   │       └── templates/
+│   └── test/
+│       └── java/com/airline/
+│           └── service/
+│               └── FlightServiceTest.java
+├── database/
+│   ├── README.md
+│   └── schema.sql
+├── docker-compose.yml
+├── Dockerfile
+├── pom.xml
+└── README.md
+```
+
+## Docker Support
+
+### Using Docker Compose
+
+```bash
+docker-compose up
+```
+
+### Building Docker Image
+
+```bash
+docker build -t airline-management-system .
+docker run -p 8080:8080 airline-management-system
+```
+
+## Testing
+
+Run the tests using Maven:
+
+```bash
+mvn test
+```
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+## License
+
+This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
+
+## Acknowledgments
+
+- [AirLabs API](https://airlabs.co/) for providing aviation data
+- [Spring Boot](https://spring.io/projects/spring-boot) for the framework
+- [Thymeleaf](https://www.thymeleaf.org/) for templating
