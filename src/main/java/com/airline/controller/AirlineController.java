@@ -18,6 +18,11 @@ public class AirlineController {
 
     private final AirlineService airlineService;
 
+    @GetMapping("/")
+    public String showHomePage() {
+        return "index";
+    }
+
     @GetMapping("/airlines")
     public Mono<String> showAirlinesPage(Model model) {
         return airlineService.getAllAirlines()
