@@ -5,7 +5,8 @@
       "src": "pom.xml",
       "use": "@vercel/java",
       "config": {
-        "mainClass": "com.airline.AirlineApplication"
+        "mainClass": "com.airline.AirlineApplication",
+        "javaVersion": "21"
       }
     }
   ],
@@ -15,5 +16,8 @@
       "dest": "/$1"
     }
   ],
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "env": {
+    "JAVA_VERSION": "21"
+  }
 }
