@@ -29,14 +29,11 @@ COPY --from=builder /app/target/airline-management-system-1.0.0.jar /app/app.jar
 # Change ownership
 RUN chown spring:spring app.jar
 
-# ...existing code...
-
 # Switch to non-root user
 USER spring
 
-# Expose port
+# Expose port (Vercel will override this)
 EXPOSE 8080
 
-
-# Run the application
-CMD ["java", "-jar", "/app/app.jar"]
+# Run the application with dynamic port
+CMD ["sh", "-c", "java -jar /app/app.jar --server.port=${PORT:-8080}"]
