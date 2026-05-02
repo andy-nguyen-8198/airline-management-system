@@ -31,6 +31,6 @@ public class AirlineController {
                     log.error("Error fetching airlines: {}", error.getMessage());
                     model.addAttribute("error", "Failed to fetch airline data. Please try again.");
                 })
-                .thenReturn("airlines");
+                .onErrorReturn("airlines");
     }
 }
