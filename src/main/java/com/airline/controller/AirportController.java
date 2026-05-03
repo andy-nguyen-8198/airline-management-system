@@ -45,6 +45,6 @@ public class AirportController {
                     log.error("Error fetching airports: {}", error.getMessage());
                     model.addAttribute("error", "Failed to fetch airport data. Please try again.");
                 })
-                .onErrorReturn("airports");
+                .thenReturn("airports");
     }
 }

@@ -73,6 +73,6 @@ public class CountryController {
                     model.addAttribute("error",
                             "Failed to fetch country data. Please try again later.");
                 })
-                .onErrorReturn("countries");
+                .thenReturn("countries");
     }
 }
