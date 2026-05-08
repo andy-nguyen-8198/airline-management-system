@@ -1066,6 +1066,699 @@ Constructor correction from Rev 1:
 
 FAILED criteria : none
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-✅  PIPELINE COMPLETE — All 4 agents APPROVED
-   Knowledge Base is ready for implementation sprint.
+✅  APPROVED — 2026-04-30
+   → Continuing pipeline → Timezones test plan appended below
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+---
+
+## [TIMEZONES FEATURE — Added: 2026-05-08 — Mode: NEW_FEATURE]
+
+> Rev 3 changes: Added TC-032 to TC-045 (Timezones feature US-009/US-010 + CI-016/017/018
+> regression tests); added Template E (TimezoneServiceImpl setup); updated Constructor Reference
+> Table, Coverage Analysis, Test Data Catalog, and Priority Queue.
+
+---
+
+### Feature: Browse All Timezones (US-009)
+
+#### TC-032: getAllTimezones_validResponse_returnsSortedByGmtThenName
+- **Type**: Unit | **Priority**: P1 | **Source**: US-009 AC-009-1, BR-017
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: AirLabs returns 5 timezones with mixed gmt offsets (including negative)
+- **When**: `getAllTimezones()` is called
+- **Then**: List sorted ascending by gmt; ties broken alphabetically by name
+
+**Test Data**:
+```json
+{
+  "response": [
+    {"timezone": "Asia/Ho_Chi_Minh",  "country_code": "VN", "gmt":  7, "dst":  7},
+    {"timezone": "America/Chicago",   "country_code": "US", "gmt": -6, "dst": -5},
+    {"timezone": "America/New_York",  "country_code": "US", "gmt": -5, "dst": -4},
+    {"timezone": "Europe/London",     "country_code": "GB", "gmt":  0, "dst":  1},
+    {"timezone": "Asia/Kolkata",      "country_code": "IN", "gmt":  6, "dst":  6}
+  ]
+}
+```
+
+**Code Template**:
+```java
+@Test
+void getAllTimezones_validResponse_returnsSortedByGmtThenName() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Asia/Ho_Chi_Minh", "country_code":"VN","gmt":7, "dst":7},
+              {"timezone":"America/Chicago",  "country_code":"US","gmt":-6,"dst":-5},
+              {"timezone":"America/New_York", "country_code":"US","gmt":-5,"dst":-4},
+              {"timezone":"Europe/London",    "country_code":"GB","gmt":0, "dst":1},
+              {"timezone":"Asia/Kolkata",     "country_code":"IN","gmt":6, "dst":6}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getAllTimezones())
+        .assertNext(timezones -> {
+            assertThat(timezones).hasSize(5);
+            // BR-017: sorted by gmt ASC, then by name ASC
+            assertThat(timezones.get(0).getName()).isEqualTo("America/Chicago");   // gmt -6
+            assertThat(timezones.get(1).getName()).isEqualTo("America/New_York");  // gmt -5
+            assertThat(timezones.get(2).getName()).isEqualTo("Europe/London");     // gmt  0
+            assertThat(timezones.get(3).getName()).isEqualTo("Asia/Kolkata");      // gmt  6
+            assertThat(timezones.get(4).getName()).isEqualTo("Asia/Ho_Chi_Minh"); // gmt  7
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-017 (sort order)
+
+---
+
+#### TC-033: getAllTimezones_emptyResponse_returnsEmptyList
+- **Type**: Unit | **Priority**: P2 | **Source**: US-009 AC-009-5
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: AirLabs returns `{"response":[]}`
+- **When**: `getAllTimezones()` is called
+- **Then**: Returns empty `List<Timezone>` without error
+
+---
+
+#### TC-034: getAllTimezones_nullResponseArray_returnsEmptyListNoException
+- **Type**: Unit | **Priority**: P1 | **Source**: CI-016 regression (null guard)
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: AirLabs returns `{"response": null}`
+- **When**: `getAllTimezones()` is called
+- **Then**: Returns empty `List<Timezone>`; **NO NullPointerException**
+
+**Code Template**:
+```java
+@Test
+void getAllTimezones_nullResponseArray_returnsEmptyListNoException() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("{\"response\": null}")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getAllTimezones())
+        .assertNext(timezones -> assertThat(timezones).isEmpty())
+        .verifyComplete();
+}
+```
+**Regression for**: CI-016 (null guard on `dto.getResponse()`)
+
+---
+
+#### TC-035: getAllTimezones_nullGmtField_treatedAsZeroNoException
+- **Type**: Unit | **Priority**: P1 | **Source**: CI-016 regression (NPE in sort)
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: One timezone entry has `"gmt": null` (AirLabs omits the field)
+- **When**: `getAllTimezones()` is called
+- **Then**: Timezone included in result with `gmt == null`; **NO NullPointerException** during sort; entry sorted as if gmt = 0
+
+**Code Template**:
+```java
+@Test
+void getAllTimezones_nullGmtField_treatedAsZeroInSortNoException() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Zone/NullGmt",   "country_code":"XX","gmt":null,"dst":null},
+              {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,  "dst":7}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    // Must not throw; Zone/NullGmt should appear first (null treated as 0 < 7)
+    StepVerifier.create(timezoneService.getAllTimezones())
+        .assertNext(timezones -> {
+            assertThat(timezones).hasSize(2);
+            assertThat(timezones.get(0).getName()).isEqualTo("Zone/NullGmt");
+            assertThat(timezones.get(0).getGmt()).isNull();
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: CI-016 (NPE when `gmt` is null Integer unboxed in `Comparator.comparingInt()`)
+
+---
+
+#### TC-036: getAllTimezones_gmtEqualsDst_bothFieldsPreserved
+- **Type**: Unit | **Priority**: P1 | **Source**: BR-015
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: Timezone has `gmt == dst` (Vietnam: gmt=7, dst=7)
+- **When**: `getAllTimezones()` is called
+- **Then**: Both `gmt` and `dst` fields populated; `gmt.equals(dst) == true` so template can render "No DST"
+
+**Code Template**:
+```java
+@Test
+void getAllTimezones_gmtEqualsDst_bothFieldsPreserved() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getAllTimezones())
+        .assertNext(timezones -> {
+            Timezone tz = timezones.get(0);
+            assertThat(tz.getGmt()).isEqualTo(7);
+            assertThat(tz.getDst()).isEqualTo(7);
+            // BR-015: gmt.equals(dst) — template will render "No DST"
+            assertThat(tz.getGmt()).isEqualTo(tz.getDst());
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-015 (No DST flag)
+
+---
+
+#### TC-037: getAllTimezones_apiReturns401_propagatesException
+- **Type**: Unit | **Priority**: P1 | **Source**: US-009 AC-009-4
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: MockWebServer returns HTTP 401
+- **When**: `getAllTimezones()` is called
+- **Then**: Mono emits error signal
+
+---
+
+#### TC-038: getAllTimezones_apiReturns429_propagatesException
+- **Type**: Unit | **Priority**: P2 | **Source**: Mandatory negative (rate limit)
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: MockWebServer returns HTTP 429
+- **When**: `getAllTimezones()` is called
+- **Then**: Mono emits error signal
+
+---
+
+### Feature: Filter Timezones by Country Code (US-010)
+
+#### TC-039: getTimezonesByCountry_matchingCode_returnsFilteredList
+- **Type**: Unit | **Priority**: P1 | **Source**: US-010 AC-010-1, BR-016
+- **Service**: `TimezoneServiceImpl` | **Method**: `getTimezonesByCountry(String)`
+- **Given**: AirLabs returns timezones for VN, US, GB; filter called with "US"
+- **When**: `getTimezonesByCountry("US")` is called
+- **Then**: Returns only US timezones (America/Chicago, America/New_York); VN/GB excluded
+
+**Code Template**:
+```java
+@Test
+void getTimezonesByCountry_matchingCode_returnsOnlyMatchingTimezones() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Asia/Ho_Chi_Minh", "country_code":"VN","gmt":7, "dst":7},
+              {"timezone":"America/Chicago",  "country_code":"US","gmt":-6,"dst":-5},
+              {"timezone":"America/New_York", "country_code":"US","gmt":-5,"dst":-4},
+              {"timezone":"Europe/London",    "country_code":"GB","gmt":0, "dst":1}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getTimezonesByCountry("US"))
+        .assertNext(timezones -> {
+            assertThat(timezones).hasSize(2);
+            assertThat(timezones).allMatch(tz -> "US".equals(tz.getCountryCode()));
+            // BR-017: sorted by gmt ASC within filtered result
+            assertThat(timezones.get(0).getName()).isEqualTo("America/Chicago");  // -6
+            assertThat(timezones.get(1).getName()).isEqualTo("America/New_York"); // -5
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-016 (client-side exact country code filter)
+
+---
+
+#### TC-040: getTimezonesByCountry_caseInsensitiveFilter_returnsMatch
+- **Type**: Unit | **Priority**: P1 | **Source**: US-010 AC-010-2, BR-016
+- **Given**: Country filter input is `"vn"` (lowercase)
+- **When**: `getTimezonesByCountry("vn")` is called
+- **Then**: Returns same result as `getTimezonesByCountry("VN")` — case-insensitive match
+
+**Code Template**:
+```java
+@Test
+void getTimezonesByCountry_lowercaseCode_matchesCaseInsensitively() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7},
+              {"timezone":"America/New_York","country_code":"US","gmt":-5,"dst":-4}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getTimezonesByCountry("vn"))
+        .assertNext(timezones -> {
+            assertThat(timezones).hasSize(1);
+            assertThat(timezones.get(0).getName()).isEqualTo("Asia/Ho_Chi_Minh");
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-016 (case-insensitive match)
+
+---
+
+#### TC-041: getTimezonesByCountry_noMatch_returnsEmptyList
+- **Type**: Unit | **Priority**: P2 | **Source**: US-010 AC-010-3
+- **Given**: No timezone entries match the country code "XX"
+- **When**: `getTimezonesByCountry("XX")` is called
+- **Then**: Returns empty `List<Timezone>`
+
+---
+
+#### TC-042: getTimezonesByCountry_nullCountryCodeInData_noNPE
+- **Type**: Unit | **Priority**: P1 | **Source**: CI-018 regression
+- **Service**: `TimezoneServiceImpl` | **Method**: `getTimezonesByCountry(String)`
+- **Given**: Response contains one entry with `"country_code": null` and one with `"country_code": "VN"`
+- **When**: `getTimezonesByCountry("VN")` is called
+- **Then**: Null entry skipped silently; VN entry returned; **NO NullPointerException**
+
+**Code Template**:
+```java
+@Test
+void getTimezonesByCountry_nullCountryCodeInData_skipsNullEntryNoException() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"timezone":"Zone/NoCountry", "country_code":null,"gmt":0,"dst":0},
+              {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(timezoneService.getTimezonesByCountry("VN"))
+        .assertNext(timezones -> {
+            assertThat(timezones).hasSize(1);
+            assertThat(timezones.get(0).getName()).isEqualTo("Asia/Ho_Chi_Minh");
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: CI-018 (null check on `item.getCountryCode()` before `equalsIgnoreCase()`)
+
+---
+
+#### TC-043: getTimezonesByCountry_apiError_propagatesException
+- **Type**: Unit | **Priority**: P1 | **Source**: US-010 AC-010-5
+- **Given**: MockWebServer returns HTTP 500
+- **When**: `getTimezonesByCountry("US")` is called
+- **Then**: Mono emits error signal
+
+---
+
+#### TC-044: getAllTimezones_malformedEnvelope_propagatesDecodingError
+- **Type**: Unit | **Priority**: P2 | **Source**: CI-017 regression
+- **Service**: `TimezoneServiceImpl` | **Method**: `getAllTimezones()`
+- **Given**: AirLabs returns a raw JSON array `[{...}]` instead of `{"response":[{...}]}` (envelope mismatch)
+- **When**: `getAllTimezones()` is called
+- **Then**: Jackson deserialization fails; Mono emits error or returns empty list (behavior to be confirmed on first integration test)
+
+**Code Template**:
+```java
+@Test
+void getAllTimezones_rawArrayInsteadOfEnvelope_emitsError() {
+    // CI-017: confirms behavior when envelope format differs from assumption
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            [{"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7}]""")
+        .addHeader("Content-Type", "application/json"));
+
+    // Expected: Jackson fails to map raw array into TimezoneResponseDTO
+    // Mono emits error (WebClientResponseException or DecodingException)
+    StepVerifier.create(timezoneService.getAllTimezones())
+        .expectError()
+        .verify();
+    // NOTE: if this test PASSES (no error, empty list returned), update TimezoneResponseDTO
+    // to handle raw-array responses — update CI-017 resolution accordingly
+}
+```
+**Regression for**: CI-017 (envelope format — raw array vs `{"response":[...]}`)
+
+---
+
+#### TC-045: timezone_displayHelpers_formattedCorrectly
+- **Type**: Unit | **Priority**: P1 | **Source**: BR-015, BR-019
+- **Component**: `Timezone` domain model | **Methods**: `getGmtDisplay()`, `getDstDisplay()`
+- **Given**: Timezone objects constructed with various gmt/dst combinations
+- **When**: `getGmtDisplay()` and `getDstDisplay()` called
+- **Then**: Display strings match BR-019 format and BR-015 "No DST" rule
+
+**Code Template** (no MockWebServer needed — pure model test):
+```java
+@Test
+void timezone_getGmtDisplay_formatsCorrectlyForPositiveNegativeAndZero() {
+    assertThat(new Timezone("A/Z", "VN", 7,  7).getGmtDisplay()).isEqualTo("UTC+7");
+    assertThat(new Timezone("A/Z", "US", -5, -4).getGmtDisplay()).isEqualTo("UTC-5");
+    assertThat(new Timezone("A/Z", "GB", 0,  1).getGmtDisplay()).isEqualTo("UTC+0");
+    assertThat(new Timezone("A/Z", "XX", null, null).getGmtDisplay()).isEqualTo("N/A");
+}
+
+@Test
+void timezone_getDstDisplay_returnsNoDstWhenGmtEqualsDestAndFormatsOtherwise() {
+    // BR-015: gmt == dst → "No DST"
+    assertThat(new Timezone("A/Z", "VN", 7,  7).getDstDisplay()).isEqualTo("No DST");
+    assertThat(new Timezone("A/Z", "IN", 6,  6).getDstDisplay()).isEqualTo("No DST");
+    // gmt != dst → formatted offset
+    assertThat(new Timezone("A/Z", "US", -5, -4).getDstDisplay()).isEqualTo("UTC-4");
+    assertThat(new Timezone("A/Z", "GB", 0,  1).getDstDisplay()).isEqualTo("UTC+1");
+    // null → "N/A"
+    assertThat(new Timezone("A/Z", "XX", null, null).getDstDisplay()).isEqualTo("N/A");
+}
+```
+**Regression for**: BR-015 (No DST), BR-019 (UTC+N/UTC-N format)
+
+---
+
+## 3.E Template E: TimezoneServiceImpl Test Setup — Added: 2026-05-08
+
+```java
+package com.airline.service;
+
+import com.airline.client.AirLabsClient;
+import com.airline.model.Timezone;
+import com.airline.service.impl.TimezoneServiceImpl;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.test.StepVerifier;
+
+import java.io.IOException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TimezoneServiceImplTest {
+
+    private MockWebServer mockWebServer;
+    private TimezoneServiceImpl timezoneService;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        mockWebServer = new MockWebServer();
+        mockWebServer.start();
+        WebClient webClient = WebClient.builder()
+                .baseUrl(mockWebServer.url("/").toString())
+                .build();
+        // TimezoneServiceImpl uses AirLabsClient — same pattern as CountryServiceImpl (Template D)
+        AirLabsClient airLabsClient = new AirLabsClient(webClient);
+        timezoneService = new TimezoneServiceImpl(airLabsClient);
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        mockWebServer.shutdown();
+    }
+
+    @Test
+    void getAllTimezones_validResponse_returnsSortedByGmtThenName() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"timezone":"Asia/Ho_Chi_Minh", "country_code":"VN","gmt":7, "dst":7},
+                      {"timezone":"America/Chicago",  "country_code":"US","gmt":-6,"dst":-5},
+                      {"timezone":"America/New_York", "country_code":"US","gmt":-5,"dst":-4},
+                      {"timezone":"Europe/London",    "country_code":"GB","gmt":0, "dst":1},
+                      {"timezone":"Asia/Kolkata",     "country_code":"IN","gmt":6, "dst":6}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(timezoneService.getAllTimezones())
+                .assertNext(timezones -> {
+                    assertThat(timezones).hasSize(5);
+                    assertThat(timezones.get(0).getName()).isEqualTo("America/Chicago");
+                    assertThat(timezones.get(1).getName()).isEqualTo("America/New_York");
+                    assertThat(timezones.get(2).getName()).isEqualTo("Europe/London");
+                    assertThat(timezones.get(3).getName()).isEqualTo("Asia/Kolkata");
+                    assertThat(timezones.get(4).getName()).isEqualTo("Asia/Ho_Chi_Minh");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getAllTimezones_nullResponseArray_returnsEmptyListNoException() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("{\"response\": null}")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(timezoneService.getAllTimezones())
+                .assertNext(timezones -> assertThat(timezones).isEmpty())
+                .verifyComplete();
+    }
+
+    @Test
+    void getAllTimezones_nullGmtField_treatedAsZeroInSortNoException() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"timezone":"Zone/NullGmt",    "country_code":"XX","gmt":null,"dst":null},
+                      {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,  "dst":7}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(timezoneService.getAllTimezones())
+                .assertNext(timezones -> {
+                    assertThat(timezones).hasSize(2);
+                    assertThat(timezones.get(0).getName()).isEqualTo("Zone/NullGmt");
+                    assertThat(timezones.get(0).getGmt()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getTimezonesByCountry_matchingCode_returnsFilteredSortedList() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"timezone":"Asia/Ho_Chi_Minh", "country_code":"VN","gmt":7, "dst":7},
+                      {"timezone":"America/Chicago",  "country_code":"US","gmt":-6,"dst":-5},
+                      {"timezone":"America/New_York", "country_code":"US","gmt":-5,"dst":-4}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(timezoneService.getTimezonesByCountry("US"))
+                .assertNext(timezones -> {
+                    assertThat(timezones).hasSize(2);
+                    assertThat(timezones).allMatch(tz -> "US".equals(tz.getCountryCode()));
+                    assertThat(timezones.get(0).getName()).isEqualTo("America/Chicago");
+                    assertThat(timezones.get(1).getName()).isEqualTo("America/New_York");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getTimezonesByCountry_nullCountryCodeInData_skipsEntryNoException() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"timezone":"Zone/NoCountry",  "country_code":null,"gmt":0,"dst":0},
+                      {"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(timezoneService.getTimezonesByCountry("VN"))
+                .assertNext(timezones -> {
+                    assertThat(timezones).hasSize(1);
+                    assertThat(timezones.get(0).getName()).isEqualTo("Asia/Ho_Chi_Minh");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getAllTimezones_apiReturns401_propagatesException() {
+        mockWebServer.enqueue(new MockResponse().setResponseCode(401));
+
+        StepVerifier.create(timezoneService.getAllTimezones())
+                .expectError()
+                .verify();
+    }
+}
+```
+
+---
+
+## 4. Constructor Reference Table — Updated: 2026-05-08
+
+| Service | Constructor for Tests |
+|---------|----------------------|
+| `FlightServiceImpl` | `new FlightServiceImpl(webClient)` |
+| `AirlineServiceImpl` | `new AirlineServiceImpl(webClient, new ObjectMapper())` |
+| `AirportServiceImpl` | `new AirportServiceImpl(webClient)` |
+| `CountryServiceImpl` | `new CountryServiceImpl(new AirLabsClient(webClient))` |
+| `TimezoneServiceImpl` ★NEW | `new TimezoneServiceImpl(new AirLabsClient(webClient))` |
+
+---
+
+## 4.B Coverage Analysis Update — Timezones (Added: 2026-05-08)
+
+| Class | Current | Target | New Tests Needed | TC IDs |
+|-------|---------|--------|-----------------|--------|
+| `TimezoneServiceImpl` | 0% | 80% | +8 | TC-032..044 (service tests) |
+| `Timezone` (model) | 0% | 80% | +2 | TC-045 (model unit tests) |
+| `AirLabsClient` (timezones) | 0% | +coverage | Covered via `TimezoneServiceImpl` tests | indirect |
+| **Timezones subtotal** | **0%** | **80%** | **+10** | |
+
+**Running project total**: 31 existing + 14 new = **45 TCs**
+
+---
+
+## 5.B Test Data Catalog — Timezones Fixtures (Added: 2026-05-08)
+
+### Standard Timezones Fixture (5 entries — mixed gmt, all regions)
+
+```json
+{
+  "response": [
+    {"timezone": "Asia/Ho_Chi_Minh",  "country_code": "VN", "gmt":  7, "dst":  7},
+    {"timezone": "America/Chicago",   "country_code": "US", "gmt": -6, "dst": -5},
+    {"timezone": "America/New_York",  "country_code": "US", "gmt": -5, "dst": -4},
+    {"timezone": "Europe/London",     "country_code": "GB", "gmt":  0, "dst":  1},
+    {"timezone": "Asia/Kolkata",      "country_code": "IN", "gmt":  6, "dst":  6}
+  ]
+}
+```
+
+> Expected sort order: Chicago (-6) → New York (-5) → London (0) → Kolkata (6) → Ho Chi Minh (7)
+> VN (gmt==dst=7) → `getDstDisplay()` = "No DST" (BR-015)
+> US New York (gmt=-5, dst=-4) → `getDstDisplay()` = "UTC-4" (DST active)
+
+### Null/Edge Case Fixtures
+
+```json
+{ "response": null }
+```
+→ TC-034: null response array — expect empty list, no NPE
+
+```json
+{
+  "response": [
+    {"timezone": "Zone/NullGmt",    "country_code": "XX", "gmt": null, "dst": null},
+    {"timezone": "Asia/Ho_Chi_Minh","country_code": "VN", "gmt": 7,    "dst": 7}
+  ]
+}
+```
+→ TC-035: null gmt — sort treats as 0; no NPE (CI-016 regression)
+
+```json
+{
+  "response": [
+    {"timezone": "Zone/NoCountry",  "country_code": null, "gmt": 0, "dst": 0},
+    {"timezone": "Asia/Ho_Chi_Minh","country_code": "VN", "gmt": 7, "dst": 7}
+  ]
+}
+```
+→ TC-042: null country_code — filter skips null entry; no NPE (CI-018 regression)
+
+### CI-017 Verification Fixture (Raw Array — expected to fail deserialization)
+
+```json
+[{"timezone":"Asia/Ho_Chi_Minh","country_code":"VN","gmt":7,"dst":7}]
+```
+→ TC-044: raw array (no `{"response":[...]}` wrapper) — expects error from Jackson
+
+---
+
+## 6. Priority Queue Update — Timezones (Added: 2026-05-08)
+
+### P1 — Must implement (TimezoneServiceImplTest.java — new file)
+
+| Order | TC | Description | Est. Effort |
+|-------|----|-------------|-------------|
+| 1 | TC-032 | Sort by gmt ASC then name ASC (BR-017 regression) | — |
+| 2 | TC-034 | Null response array → empty list (null guard regression) | — |
+| 3 | TC-035 | Null gmt field → no NPE in sort (CI-016 regression) | — |
+| 4 | TC-036 | gmt == dst → both fields preserved (BR-015) | — |
+| 5 | TC-037 | HTTP 401 propagation | — |
+| 6 | TC-039 | Country filter: matching code → filtered + sorted | — |
+| 7 | TC-040 | Country filter: case-insensitive (BR-016) | — |
+| 8 | TC-042 | Null countryCode in data → no NPE (CI-018 regression) | — |
+| 9 | TC-043 | HTTP 500 propagation from country filter | — |
+
+**File**: `src/test/java/com/airline/service/TimezoneServiceImplTest.java`
+**Template**: Template E (above)
+**Total P1 effort**: ~2h
+
+### P2 — Important
+
+| TC | Description |
+|----|-------------|
+| TC-033 | Empty response → empty list |
+| TC-038 | HTTP 429 propagation |
+| TC-041 | Country filter: no match → empty list |
+| TC-044 | CI-017: raw array envelope → error (verify behavior) |
+
+### P1 — Model unit tests (no MockWebServer needed, ~15 min)
+
+| TC | Description | File |
+|----|-------------|------|
+| TC-045a | `getGmtDisplay()` formats UTC+N, UTC-N, UTC+0, N/A | `TimezoneTest.java` |
+| TC-045b | `getDstDisplay()` returns "No DST" when gmt==dst; formatted otherwise | `TimezoneTest.java` |
+
+---
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TESTER AGENT — QUALITY GATE REPORT (Rev 3 — Timezones NEW_FEATURE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Date              : 2026-05-08
+Mode              : NEW_FEATURE
+Scope             : Timezones Directory (US-009, US-010, CI-016..018)
+
+### SECTION A — COMPLETENESS (All 7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| TQ-01 | Test Strategy Completeness | ✅ PASS | Inherited from Rev 2; timezones in-scope explicitly |
+| TQ-02 | User Story Coverage ≥ 3 TCs each | ✅ PASS | US-009: 6 TCs (TC-032..038); US-010: 5 TCs (TC-039..043); TC-045 covers BR-015/BR-019 |
+| TQ-03 | Issues Registry Coverage | ✅ PASS | CI-016 → TC-034+035; CI-017 → TC-044; CI-018 → TC-042 |
+| TQ-04 | Negative Test Coverage ≥ 4 | ✅ PASS | TC-037 (401), TC-038 (429), TC-043 (500), TC-044 (malformed envelope) |
+| TQ-05 | Test Code Template Quality ≥ 3 compilable | ✅ PASS | Template E (TimezoneServiceImplTest) — complete class; TC-045 model test; TC-042 null guard test |
+| TQ-06 | Coverage Gap Analysis | ✅ PASS | Section 4.B: TimezoneServiceImpl 0%→80%, +10 new tests; running total 45 TCs |
+| TQ-07 | Test Data Catalog | ✅ PASS | Section 5.B: 5-entry fixture, null-response, null-gmt, null-countryCode, CI-017 raw-array fixture |
+
+**Section A: 7/7**
+
+### SECTION B — QUALITY (≥5/7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| TQ-08 | TC Numbering and Metadata | ✅ PASS | TC-032 to TC-045; all have ID, Type, Priority, Source |
+| TQ-09 | AirlineService ≥ 3 TCs | ✅ PASS | Inherited TC-001..003 from Rev 2 |
+| TQ-10 | AirportService ≥ 5 TCs | ✅ PASS | Inherited TC-004..009 from Rev 2 |
+| TQ-11 | Security Test Scenarios ≥ 2 | ✅ PASS | Inherited TC-020/021 from Rev 2 |
+| TQ-12 | Test Naming Convention | ✅ PASS | All follow `[methodName]_[scenario]_[expectedOutcome]` |
+| TQ-13 | StepVerifier Pattern Consistency | ✅ PASS | All reactive tests use StepVerifier; TC-045 model test does not require StepVerifier |
+| TQ-14 | P1 Priority Queue present | ✅ PASS | Section 6 Priority Queue with 9 P1 TCs + model tests; file name and Template E referenced |
+
+**Section B: 7/7**
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total             : 14/14 PASS ✅
+
+Test Scenarios    : 45 total (31 existing + 14 new)
+  P1 (must-have) : 11 new (TC-032,034,035,036,037,039,040,042,043,045a,045b)
+  P2 (important) : 3 new (TC-033,038,041,044)
+
+Coverage target   : 80% TimezoneServiceImpl (+10 new test methods)
+
+CI mappings — Timezones:
+  ✅ CI-016: TC-034 (null response) + TC-035 (null gmt sort NPE)
+  ✅ CI-017: TC-044 (raw array envelope verification)
+  ✅ CI-018: TC-042 (null countryCode → no NPE in filter)
+
+BR mappings — Timezones:
+  ✅ BR-015: TC-036 + TC-045b (gmt==dst → "No DST")
+  ✅ BR-016: TC-039 + TC-040 (case-insensitive exact country filter)
+  ✅ BR-017: TC-032 + TC-039 (sort by gmt ASC then name ASC)
+  ✅ BR-019: TC-045a (UTC+N / UTC-N format)
+
+New template added:
+  ✅ Template E — TimezoneServiceImplTest (compilable; correct two-step constructor)
+
+Constructor updated:
+  ✅ TimezoneServiceImpl: `new TimezoneServiceImpl(new AirLabsClient(webClient))`
+
+FAILED criteria : none
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏸ Awaiting APPROVED → Dev Agent Mission C (TimezoneServiceImplTest.java)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

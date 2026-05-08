@@ -895,7 +895,6 @@ Critical design decisions documented:
 ✅ gmt==dst → "No DST" display rule documented (from BR-015)
 ✅ Sort order: gmt ASC then name ASC documented (from BR-017)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-⏸ QUALITY GATE — Awaiting APPROVED from human reviewer
-→ APPROVED : Continue pipeline → Dev Agent Mission A (NEW_FEATURE: Timezones)
-→ REVISION: [comment] : Revise and resubmit
+✅ APPROVED — 2026-05-08
+→ Continuing pipeline → Dev Agent Mission B (NEW_FEATURE: Timezones — implementation)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
