@@ -112,6 +112,22 @@ Regression for: CI-XXX / [None]
 
 ---
 
+## E2E PACKAGE SYNC (MANDATORY)
+
+After creating or discovering any `.spec.ts` file under `e2e/`:
+
+1. Glob all `e2e/**/*.spec.ts`
+2. Compare against `scripts` in `e2e/package.json`
+3. Add missing entries automatically — no need to ask:
+   ```json
+   "test:e2e:<name>": "playwright test testcase/<name>.spec.ts"
+   ```
+   (`<name>` = filename without `.spec.ts`)
+
+**Do this without prompting the user.**
+
+---
+
 ## QUALITY GATE (ref: `.claude/hooks/tester-checklist.md`)
 - Section A (7/7): Strategy, US coverage, CI mapping, negative tests, templates, coverage table, test data
 - Section B (5/7): TC metadata, constructor accuracy, naming, no .block(), null edge cases, P1 queue + Jacoco
