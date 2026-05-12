@@ -464,3 +464,202 @@ Mandatory flags confirmed:
 ✅ APPROVED — 2026-05-07
    → Continuing pipeline → SA Agent (NEW_FEATURE: Timezones)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+---
+
+## [CITIES FEATURE — Added: 2026-05-12]
+
+### Feature Matrix Update
+
+| Feature ID | Feature Name | Endpoint | Priority | Description |
+|-----------|-------------|----------|---------|-------------|
+| F-011 | Browse Cities | `GET /cities` | P2 | View all world cities with IATA code, country, timezone, and population |
+| F-012 | Filter Cities by Country Code | `GET /cities?country_code=` | P2 | Narrow city list to a specific country using 2-letter ISO country code |
+| F-013 | Look Up City by IATA Code | `GET /cities?city_code=` | P2 | Find a specific city by its IATA city code |
+
+---
+
+### US-011: Browse All Cities
+
+**As a** traveler or travel agent,
+**I want to** see a list of all cities with their IATA codes, country, timezone, and population,
+**So that** I can identify cities and their associated travel information for planning purposes.
+
+#### Acceptance Criteria
+- **AC-011-1**: Given I navigate to the Cities page, When the page loads successfully, Then I see a table of cities with columns: City Name, IATA Code, Country Code, Timezone, and Population.
+- **AC-011-2**: Given the Cities page loads, When data is fetched, Then cities are displayed in alphabetical order by city name.
+- **AC-011-3**: Given a city's population data is not available, When the Cities page displays that city, Then the Population column shows "N/A" instead of blank or zero.
+- **AC-011-4**: Given I am on the Cities page, When the data source is unavailable, Then I see a descriptive error message instead of an empty table.
+- **AC-011-5**: Given the Cities page loads but the response contains no cities, When results display, Then I see a "No cities found" message.
+
+---
+
+### US-012: Filter Cities by Country Code
+
+**As a** travel agent,
+**I want to** filter the city list by entering a 2-letter country code (e.g., "VN", "SG"),
+**So that** I can quickly see all cities in a specific country without scrolling through the full list.
+
+#### Acceptance Criteria
+- **AC-012-1**: Given I am on the Cities page, When I enter a 2-letter country code (e.g., "VN") in the country filter and click Filter, Then I see only cities whose country code matches.
+- **AC-012-2**: Given I enter a country code in lowercase (e.g., "vn"), When results display, Then I see the same cities as entering "VN" — the filter is case-insensitive.
+- **AC-012-3**: Given I enter a country code that matches no city, When results display, Then I see a "No cities found for this country" message.
+- **AC-012-4**: Given I clear the country filter field, When I submit the empty form, Then the full city list is restored.
+- **AC-012-5**: Given the data source fails while filtering by country code, When the page responds, Then I see an error message explaining the failure.
+
+---
+
+### US-013: Look Up City by IATA Code
+
+**As a** traveler,
+**I want to** find a specific city by entering its IATA city code (e.g., "SGN", "HAN"),
+**So that** I can confirm the city name, country, and timezone linked to that code.
+
+#### Acceptance Criteria
+- **AC-013-1**: Given I am on the Cities page, When I enter an IATA city code (e.g., "SGN") in the city code filter and click Filter, Then I see the city matching that IATA code.
+- **AC-013-2**: Given I enter an IATA code in lowercase (e.g., "sgn"), When results display, Then I see the same result as "SGN" — the filter is case-insensitive.
+- **AC-013-3**: Given I enter an IATA code that does not match any city, When results display, Then I see a "No cities found for this code" message.
+- **AC-013-4**: Given the data source fails during a city code lookup, When the page responds, Then I see an error message explaining the failure.
+
+---
+
+### Business Rules — Cities (Added: 2026-05-12)
+
+| Rule ID | Rule | Type | Source / Enforcement |
+|--------|------|------|---------------------|
+| BR-020 | Cities are displayed sorted alphabetically by city name | Mandatory | CitiesService sort before returning |
+| BR-021 | Country code filter is sent to AirLabs as a server-side query param `country_code` | Mandatory | CitiesController → AirLabsClient `?country_code=` |
+| BR-022 | IATA city code filter is sent to AirLabs as a server-side query param `city_code` | Mandatory | CitiesController → AirLabsClient `?city_code=` |
+| BR-023 | Country code input is normalized to uppercase before sending to AirLabs (case-insensitive UX) | Mandatory | CitiesController — trim + toUpperCase |
+| BR-024 | IATA city code input is normalized to uppercase before sending to AirLabs | Mandatory | CitiesController — trim + toUpperCase |
+| BR-025 | When city_code is provided alongside country_code, city_code takes precedence — country_code is ignored | Mandatory | CitiesController — priority check before building request |
+| BR-026 | Population is displayed as a formatted number with thousand separators; shows "N/A" when field is null or zero | Optional | Thymeleaf template formatting |
+| BR-027 | Timezone is displayed as the IANA timezone name as returned by AirLabs (e.g., "Asia/Saigon") — no reformatting | Constraint | AirLabs API field `timezone` used directly |
+
+---
+
+### Known Limitations — Cities (Added: 2026-05-12)
+
+| Limitation | Business Impact | Workaround |
+|-----------|----------------|-----------|
+| Population field may require paid AirLabs plan | Population data may be empty for all cities on Free tier | Display "N/A" for missing data; verify plan tier before launch |
+| No search by partial city name — only exact IATA code or exact country code supported | Users who know a city by name but not its code cannot search by name | Use the airports page as a workaround for name-based lookup |
+| No pagination — full dataset or country-filtered set loaded at once | Large countries (e.g., US, CN) may return many rows; no-filter load fetches all cities | Accept for v1; add client-side pagination in future iteration |
+| No drill-down from city to airports or flights | Users cannot navigate from a city entry to its associated airports or active flights | Requires cross-feature navigation not in v1 scope |
+| Data is fetched live from AirLabs on each request — no caching | If AirLabs is unavailable, cities page shows an error with no fallback data | Monitor AirLabs uptime; consider response caching in future |
+| When both country_code and city_code are provided, only city_code is sent — combined filtering not supported | Users cannot narrow a country filter down by IATA code in a single query | Use one filter at a time; re-filter manually |
+
+---
+
+### External Dependencies Update — Cities (Added: 2026-05-12)
+
+Additional endpoint added to Section 5 AirLabs Endpoints:
+
+| Endpoint | Feature | Key Parameters |
+|---------|---------|---------------|
+| `GET /v9/cities` | F-011, F-012, F-013 Cities | `country_code`, `city_code` (both optional, mutually exclusive per BR-025) |
+
+**Cities Endpoint — Response Fields**:
+
+| Field | Type | Plan | Description |
+|-------|------|------|-------------|
+| `city_code` | String | Free | IATA city code (e.g., "SGN", "HAN") |
+| `city_name` | String | Free | City name in English (e.g., "Ho Chi Minh City") |
+| `country_code` | String | Free | ISO 2-letter country code (e.g., "VN") |
+| `timezone` | String | Free | IANA timezone name (e.g., "Asia/Saigon") |
+| `population` | Integer | Paid | City population — may be null on Free plan |
+
+---
+
+### UI Flow — Cities Directory (`/cities`) (Added: 2026-05-12)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  NAVBAR: Home | Flights | Airports | Airlines | Countries    │
+│         | Timezones | Cities                                  │
+├─────────────────────────────────────────────────────────────┤
+│  Cities Directory                                            │
+│                                                             │
+│  ┌───────────────────────┐  ┌──────────────────┐ ┌────────┐ │
+│  │ Country Code: [______]│  │ IATA Code: [____]│ │[Filter]│ │
+│  └───────────────────────┘  └──────────────────┘ └────────┘ │
+│  (city_code takes precedence if both are filled — BR-025)   │
+│                                                             │
+│  [Error alert — shown if fetch fails]                       │
+│                                                             │
+│  ┌──────────────────┬──────┬─────────┬────────────────┬────┐│
+│  │ City Name        │ IATA │ Country │   Timezone     │Pop.││
+│  ├──────────────────┼──────┼─────────┼────────────────┼────┤│
+│  │ Hanoi            │ HAN  │ VN      │ Asia/Bangkok   │N/A ││
+│  │ Ho Chi Minh City │ SGN  │ VN      │ Asia/Saigon    │N/A ││
+│  │ Singapore        │ SIN  │ SG      │ Asia/Singapore │5.9M││
+│  │ ...              │ ...  │ ...     │ ...            │... ││
+│  └──────────────────┴──────┴─────────┴────────────────┴────┘│
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Filter interactions:**
+- `country_code` input: accepts 2-letter ISO country code (case-insensitive) — server-side filter via AirLabs
+- `city_code` input: accepts IATA city code (case-insensitive) — server-side filter via AirLabs
+- When city_code is provided, country_code is ignored (BR-025)
+- Clearing both fields and submitting returns the full city list
+
+---
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+BA AGENT — QUALITY GATE REPORT (Rev 4 — Cities NEW_FEATURE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Date      : 2026-05-12
+Mode      : NEW_FEATURE
+Scope     : Cities Directory (F-011, F-012, F-013)
+
+### SECTION A — COMPLETENESS (All 7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| BQ-01 | Actor Identification ≥2 | ✅ PASS | Traveler + Travel Agent (inherited from existing actors) |
+| BQ-02 | 1 US per endpoint minimum | ✅ PASS | US-011 (GET /cities), US-012 (GET /cities?country_code=), US-013 (GET /cities?city_code=) — 3 US for 3 features |
+| BQ-03 | ≥3 ACs per US incl. 1 failure path | ✅ PASS | US-011: 5 ACs (incl. error + empty); US-012: 5 ACs (incl. error); US-013: 4 ACs (incl. error) |
+| BQ-04 | ≥6 BRs with Source column | ✅ PASS | 8 new BRs (BR-020 to BR-027); all have Type + Source columns |
+| BQ-05 | AirLabs: URL, auth, 3+ endpoints, rate caveat | ✅ PASS | New endpoint /v9/cities documented with 5 response fields + plan info; inherits base URL/auth/rate caveat |
+| BQ-06 | ≥5 limitations with Business Impact | ✅ PASS | 6 new limitations; all have Business Impact and Workaround columns |
+| BQ-07 | UI Flow documented | ✅ PASS | Cities screen wireframe with filter inputs, precedence note, and table columns documented |
+
+**Section A: 7/7**
+
+### SECTION B — QUALITY (≥5/7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| BQ-08 | No technical jargon in US prose | ✅ PASS | No WebClient, Mono, DTO, @Controller, server-side in US-011/012/013 text |
+| BQ-09 | All ACs use Given/When/Then format | ✅ PASS | All 14 new ACs use G/W/T format |
+| BQ-10 | Every US has ≥1 failure-path AC | ✅ PASS | US-011: AC-011-4 (error) + AC-011-5 (empty); US-012: AC-012-5 (error); US-013: AC-013-4 (error) |
+| BQ-11 | Each BR has Type: Mandatory/Optional/Constraint | ✅ PASS | All 8 new BRs have Type column |
+| BQ-12 | Flight search limitation explicitly documented | ✅ PASS | Inherited from existing output (BR-004, BR-007) — not affected by Cities |
+| BQ-13 | No database assumption in output | ✅ PASS | Cities feature is stateless; data fetched live from AirLabs per existing BR-008 |
+| BQ-14 | Feature matrix paths match intended @GetMapping exactly | ✅ PASS | F-011: /cities; F-012: /cities?country_code=; F-013: /cities?city_code= match planned CitiesController routes |
+
+**Section B: 7/7**
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total      : 14/14 PASS ✅
+
+FAILED criteria : none
+WARN criteria   : none
+
+New items added:
+  Features  : F-011, F-012, F-013
+  US        : US-011, US-012, US-013 (14 new ACs total)
+  BR        : BR-020 to BR-027 (8 new rules)
+  Limitations: 6 new rows
+  Endpoint  : GET /v9/cities with 5 response fields
+
+Mandatory flags confirmed:
+  ✅ Server-side filtering documented (BR-021, BR-022) — contrast with Timezones client-side pattern
+  ✅ Filter precedence rule documented (BR-025)
+  ✅ No-DB stateless confirmed for new feature (inherits BR-008)
+  ✅ Population paid-tier dependency documented (Limitations row 1 + response fields table)
+  ✅ AirLabs /v9/cities endpoint parameters documented with plan tier info
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏸ Awaiting APPROVED → SA Agent
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

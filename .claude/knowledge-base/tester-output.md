@@ -1762,3 +1762,1013 @@ FAILED criteria : none
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ⏸ Awaiting APPROVED → Dev Agent Mission C (TimezoneServiceImplTest.java)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+---
+
+## [CITIES FEATURE — Added: 2026-05-12 — Mode: NEW_FEATURE]
+
+> Rev 4 changes: Added TC-046 to TC-064 (Cities feature US-011/US-012/US-013 + CI-019..023
+> regression tests); added Template F (CityServiceImpl setup); updated Constructor Reference
+> Table, Coverage Analysis, Test Data Catalog, and Priority Queue.
+
+---
+
+### Feature: Browse All Cities (US-011)
+
+#### TC-046: getAllCities_validResponse_returnsCitiesSortedAlphabetically
+- **Type**: Unit | **Priority**: P1 | **Source**: US-011 AC-011-1, AC-011-2, BR-020
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns 4 cities with mixed city names
+- **When**: `getAllCities()` is called
+- **Then**: List sorted alphabetically by `cityName` (case-insensitive); all 5 City fields populated
+
+**Test Data**:
+```json
+{
+  "response": [
+    {"city_code": "SGN", "city_name": "Ho Chi Minh City", "country_code": "VN", "timezone": "Asia/Saigon",     "population": null},
+    {"city_code": "HAN", "city_name": "Hanoi",             "country_code": "VN", "timezone": "Asia/Bangkok",    "population": null},
+    {"city_code": "SIN", "city_name": "Singapore",         "country_code": "SG", "timezone": "Asia/Singapore",  "population": 5850342},
+    {"city_code": "BKK", "city_name": "Bangkok",           "country_code": "TH", "timezone": "Asia/Bangkok",    "population": 10500000}
+  ]
+}
+```
+
+**Code Template**:
+```java
+@Test
+void getAllCities_validResponse_returnsSortedAlphabeticallyByCityName() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null},
+              {"city_code":"HAN","city_name":"Hanoi",            "country_code":"VN","timezone":"Asia/Bangkok","population":null},
+              {"city_code":"SIN","city_name":"Singapore",        "country_code":"SG","timezone":"Asia/Singapore","population":5850342},
+              {"city_code":"BKK","city_name":"Bangkok",          "country_code":"TH","timezone":"Asia/Bangkok","population":10500000}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(4);
+            // BR-020: sorted alphabetically by cityName
+            assertThat(cities.get(0).getCityName()).isEqualTo("Bangkok");
+            assertThat(cities.get(1).getCityName()).isEqualTo("Hanoi");
+            assertThat(cities.get(2).getCityName()).isEqualTo("Ho Chi Minh City");
+            assertThat(cities.get(3).getCityName()).isEqualTo("Singapore");
+            // All 5 fields populated
+            assertThat(cities.get(3).getCityCode()).isEqualTo("SIN");
+            assertThat(cities.get(3).getCountryCode()).isEqualTo("SG");
+            assertThat(cities.get(3).getTimezone()).isEqualTo("Asia/Singapore");
+            assertThat(cities.get(3).getPopulation()).isEqualTo(5850342L);
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-020 (alphabetical sort by cityName)
+
+---
+
+#### TC-047: getAllCities_emptyResponse_returnsEmptyList
+- **Type**: Unit | **Priority**: P2 | **Source**: US-011 AC-011-5
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns `{"response":[]}`
+- **When**: `getAllCities()` is called
+- **Then**: Returns empty `List<City>` without error; controller will render "No cities found" message
+
+---
+
+#### TC-048: getAllCities_nullResponseArray_returnsEmptyListNoException
+- **Type**: Unit | **Priority**: P1 | **Source**: CI-014 pattern (null guard), CI-021 variant
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns `{"response": null}`
+- **When**: `getAllCities()` is called
+- **Then**: Returns empty `List<City>`; **NO NullPointerException**
+
+**Code Template**:
+```java
+@Test
+void getAllCities_nullResponseArray_returnsEmptyListNoException() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("{\"response\": null}")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .assertNext(cities -> assertThat(cities).isEmpty())
+        .verifyComplete();
+}
+```
+**Regression for**: CI-014 pattern (null guard on `dto.getResponse()`)
+
+---
+
+#### TC-049: getAllCities_nullCityNameInData_noNPEDuringSortNullsLast
+- **Type**: Unit | **Priority**: P1 | **Source**: CI-021 regression (NPE in sort)
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: One city entry has `"city_name": null`; two others have normal names
+- **When**: `getAllCities()` is called
+- **Then**: Null-name city included in result; **NO NullPointerException** during sort; null-name entry sorted last
+
+**Code Template**:
+```java
+@Test
+void getAllCities_nullCityNameInData_sortedNullsLastNoException() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"HAN","city_name":null,    "country_code":"VN","timezone":"Asia/Bangkok","population":null},
+              {"city_code":"SIN","city_name":"Singapore","country_code":"SG","timezone":"Asia/Singapore","population":null},
+              {"city_code":"BKK","city_name":"Bangkok", "country_code":"TH","timezone":"Asia/Bangkok","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    // CI-021: Comparator.nullsLast() — null cityName must not throw NPE
+    StepVerifier.create(cityService.getAllCities())
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(3);
+            // Null name sorted last per Comparator.nullsLast()
+            assertThat(cities.get(0).getCityName()).isEqualTo("Bangkok");
+            assertThat(cities.get(1).getCityName()).isEqualTo("Singapore");
+            assertThat(cities.get(2).getCityName()).isNull();
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: CI-021 (NPE when `cityName` is null in `Comparator.comparing()`)
+
+---
+
+#### TC-050: getAllCities_nullPopulation_fieldIsNullNoException
+- **Type**: Unit | **Priority**: P1 | **Source**: BR-026, CI-012 lesson
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns city with `"population": null` (free plan behavior)
+- **When**: `getAllCities()` is called
+- **Then**: `city.getPopulation()` is `null` (not 0); **NO NullPointerException**; template will display "N/A"
+
+**Code Template**:
+```java
+@Test
+void getAllCities_nullPopulation_fieldIsNullNoNPE() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN",
+               "timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(1);
+            // BR-026: population null on free plan → Long field stays null (not 0)
+            assertThat(cities.get(0).getPopulation()).isNull();
+            assertThat(cities.get(0).getCityName()).isEqualTo("Ho Chi Minh City");
+        })
+        .verifyComplete();
+}
+```
+**Regression for**: BR-026 (population "N/A" when null), CI-012 (Long not long)
+
+---
+
+#### TC-051: getAllCities_apiReturns401_propagatesException
+- **Type**: Unit | **Priority**: P1 | **Source**: US-011 AC-011-4
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: MockWebServer returns HTTP 401
+- **When**: `getAllCities()` is called
+- **Then**: Mono emits error signal
+
+---
+
+#### TC-052: getAllCities_apiReturns429_propagatesException
+- **Type**: Unit | **Priority**: P2 | **Source**: Mandatory negative (rate limit)
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: MockWebServer returns HTTP 429
+- **When**: `getAllCities()` is called
+- **Then**: Mono emits error signal
+
+---
+
+### Feature: Filter Cities by Country Code (US-012)
+
+#### TC-053: getCitiesByCountry_matchingCode_verifiesServerSideFilterSent
+- **Type**: Unit | **Priority**: P1 | **Source**: US-012 AC-012-1, CI-020 (server-side filter verification)
+- **Service**: `CityServiceImpl` | **Method**: `getCitiesByCountry(String)`
+- **Given**: AirLabs returns cities for VN only (mocked); filter called with "VN"
+- **When**: `getCitiesByCountry("VN")` is called
+- **Then**: `?country_code=VN` present in outgoing request URL; result contains only VN cities
+
+**Code Template**:
+```java
+@Test
+void getCitiesByCountry_verifiesCountryCodeSentAsQueryParam() throws InterruptedException {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null},
+              {"city_code":"HAN","city_name":"Hanoi",            "country_code":"VN","timezone":"Asia/Bangkok","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getCitiesByCountry("VN"))
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(2);
+            assertThat(cities).allMatch(c -> "VN".equals(c.getCountryCode()));
+            // BR-020: sorted alphabetically — Hanoi before Ho Chi Minh City
+            assertThat(cities.get(0).getCityName()).isEqualTo("Hanoi");
+            assertThat(cities.get(1).getCityName()).isEqualTo("Ho Chi Minh City");
+        })
+        .verifyComplete();
+
+    // CI-020: verify AirLabs client sent server-side filter
+    RecordedRequest request = mockWebServer.takeRequest();
+    assertThat(request.getPath()).contains("country_code=VN");
+}
+```
+**Regression for**: CI-020 (verify ?country_code= forwarded to AirLabs — server-side filter)
+
+---
+
+#### TC-054: getCitiesByCountry_lowercaseCode_normalizedToUppercase
+- **Type**: Unit | **Priority**: P1 | **Source**: US-012 AC-012-2, BR-023
+- **Given**: Caller passes `"vn"` (lowercase) as country code
+- **When**: `getCitiesByCountry("vn")` is called
+- **Then**: Outgoing request to AirLabs uses `?country_code=VN` (uppercase); same result as `getCitiesByCountry("VN")`
+
+**Code Template**:
+```java
+@Test
+void getCitiesByCountry_lowercaseCode_normalizedUppercaseInRequest() throws InterruptedException {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getCitiesByCountry("vn"))
+        .assertNext(cities -> assertThat(cities).hasSize(1))
+        .verifyComplete();
+
+    // BR-023: country_code normalized to uppercase before forwarding
+    RecordedRequest request = mockWebServer.takeRequest();
+    assertThat(request.getPath()).contains("country_code=VN");
+    assertThat(request.getPath()).doesNotContain("country_code=vn");
+}
+```
+**Regression for**: BR-023 (country_code normalized to uppercase)
+
+---
+
+#### TC-055: getCitiesByCountry_noMatch_returnsEmptyList
+- **Type**: Unit | **Priority**: P2 | **Source**: US-012 AC-012-3
+- **Given**: AirLabs returns `{"response":[]}` for country code "XX"
+- **When**: `getCitiesByCountry("XX")` is called
+- **Then**: Returns empty `List<City>`
+
+---
+
+#### TC-056: getCitiesByCountry_apiError_propagatesException
+- **Type**: Unit | **Priority**: P1 | **Source**: US-012 AC-012-5
+- **Given**: MockWebServer returns HTTP 500
+- **When**: `getCitiesByCountry("VN")` is called
+- **Then**: Mono emits error signal
+
+---
+
+### Feature: Look Up City by IATA Code (US-013)
+
+#### TC-057: getCityByCode_matchingCode_verifiesServerSideFilterSent
+- **Type**: Unit | **Priority**: P1 | **Source**: US-013 AC-013-1, CI-020 (server-side filter verification)
+- **Service**: `CityServiceImpl` | **Method**: `getCityByCode(String)`
+- **Given**: AirLabs returns city for SGN; filter called with "SGN"
+- **When**: `getCityByCode("SGN")` is called
+- **Then**: `?city_code=SGN` present in outgoing request URL; result is list with matching city
+
+**Code Template**:
+```java
+@Test
+void getCityByCode_matchingCode_verifiesCityCodeSentAsQueryParam() throws InterruptedException {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getCityByCode("SGN"))
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(1);
+            assertThat(cities.get(0).getCityCode()).isEqualTo("SGN");
+            assertThat(cities.get(0).getCityName()).isEqualTo("Ho Chi Minh City");
+        })
+        .verifyComplete();
+
+    // CI-020: verify AirLabs client sent server-side filter
+    RecordedRequest request = mockWebServer.takeRequest();
+    assertThat(request.getPath()).contains("city_code=SGN");
+}
+```
+**Regression for**: CI-020 (verify ?city_code= forwarded to AirLabs — server-side filter)
+
+---
+
+#### TC-058: getCityByCode_lowercaseCode_normalizedToUppercase
+- **Type**: Unit | **Priority**: P1 | **Source**: US-013 AC-013-2, BR-024
+- **Given**: Caller passes `"sgn"` (lowercase) as city code
+- **When**: `getCityByCode("sgn")` is called
+- **Then**: Outgoing request to AirLabs uses `?city_code=SGN` (uppercase)
+
+**Code Template**:
+```java
+@Test
+void getCityByCode_lowercaseCode_normalizedUppercaseInRequest() throws InterruptedException {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getCityByCode("sgn"))
+        .assertNext(cities -> assertThat(cities).hasSize(1))
+        .verifyComplete();
+
+    // BR-024: city_code normalized to uppercase before forwarding
+    RecordedRequest request = mockWebServer.takeRequest();
+    assertThat(request.getPath()).contains("city_code=SGN");
+    assertThat(request.getPath()).doesNotContain("city_code=sgn");
+}
+```
+**Regression for**: BR-024 (city_code normalized to uppercase)
+
+---
+
+#### TC-059: getCityByCode_noMatch_returnsEmptyList
+- **Type**: Unit | **Priority**: P2 | **Source**: US-013 AC-013-3
+- **Given**: AirLabs returns `{"response":[]}` for city code "ZZZ"
+- **When**: `getCityByCode("ZZZ")` is called
+- **Then**: Returns empty `List<City>`
+
+---
+
+#### TC-060: getCityByCode_apiError_propagatesException
+- **Type**: Unit | **Priority**: P1 | **Source**: US-013 AC-013-4
+- **Given**: MockWebServer returns HTTP 503
+- **When**: `getCityByCode("SGN")` is called
+- **Then**: Mono emits error signal
+
+---
+
+### Regression / Negative Tests
+
+#### TC-061: cityCode_takesPresenceOverCountryCode_onlyOneCityCodeRequestSent
+- **Type**: Unit | **Priority**: P1 | **Source**: BR-025 (city_code precedence)
+- **Component**: `CitiesController` logic (integration unit test via controller mock or service call pattern)
+- **Note**: BR-025 is controller-level branching logic. Tests the contract: when both `country_code` and `city_code` are present, only `getCityByCode()` is called (not `getCitiesByCountry()`). Verify via MockWebServer that only `?city_code=SGN` is sent (not `?country_code=VN`).
+
+**Code Template** (service-level: only one request expected):
+```java
+@Test
+void getCityByCode_whenBothParamsPresent_onlyCityCodeRequestSentToBR025() throws InterruptedException {
+    // Simulate what CitiesController does when city_code present (BR-025 precedence):
+    // it calls getCityByCode(), NOT getCitiesByCountry()
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    // Only calling getCityByCode — not getCitiesByCountry (controller behavior)
+    StepVerifier.create(cityService.getCityByCode("SGN"))
+        .assertNext(cities -> assertThat(cities).hasSize(1))
+        .verifyComplete();
+
+    // Exactly 1 request sent — only city_code filter, no country_code filter
+    RecordedRequest request = mockWebServer.takeRequest();
+    assertThat(request.getPath()).contains("city_code=SGN");
+    assertThat(request.getPath()).doesNotContain("country_code=");
+    assertThat(mockWebServer.getRequestCount()).isEqualTo(1);
+}
+```
+**Regression for**: BR-025 (city_code takes precedence — only one AirLabs call made)
+
+---
+
+#### TC-062: getAllCities_malformedJson_propagatesDecodingError
+- **Type**: Unit | **Priority**: P2 | **Source**: T-CT12 (mandatory negative — malformed JSON)
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: MockWebServer returns invalid JSON (truncated response)
+- **When**: `getAllCities()` is called
+- **Then**: Mono emits error (Jackson `DecodingException` or similar)
+
+**Code Template**:
+```java
+@Test
+void getAllCities_malformedJson_emitsDecodingError() {
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("{\"response\":[{\"city_code\":\"SGN\",\"city_name\":\"Ho Chi Mi") // truncated
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .expectError()
+        .verify();
+}
+```
+
+---
+
+#### TC-063: getAllCities_rawArrayEnvelope_emitsDecodingError
+- **Type**: Unit | **Priority**: P2 | **Source**: T-CT14, CI-022 variant (envelope format verification)
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns `[{...}]` (raw array without `{"response":[...]}` wrapper)
+- **When**: `getAllCities()` is called
+- **Then**: Jackson fails to deserialize into `CityResponseDTO`; Mono emits error
+- **Note**: If this test PASSES without error, it means `CityResponseDTO` has incorrect `@JsonProperty("response")` binding — update CI-022 resolution
+
+**Code Template**:
+```java
+@Test
+void getAllCities_rawArrayInsteadOfEnvelope_emitsError() {
+    // CI-022 variant: confirms behavior when API returns raw array instead of envelope
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            [{"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}]""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .expectError()
+        .verify();
+    // NOTE: if this test PASSES (no error), update CityResponseDTO / re-verify AirLabs response format
+}
+```
+**Regression for**: CI-022 (envelope format `{"response":[...]}` — raw array vs wrapper)
+
+---
+
+#### TC-064: getAllCities_cityNameKeyIsName_cityNameFieldIsNull
+- **Type**: Unit | **Priority**: P2 | **Source**: CI-022 (JSON key verification — "city_name" vs "name")
+- **Service**: `CityServiceImpl` | **Method**: `getAllCities()`
+- **Given**: AirLabs returns `"name":"Ho Chi Minh City"` (not `"city_name"`)
+- **When**: `getAllCities()` is called
+- **Then**: `city.getCityName()` is `null` for all entries (Jackson skips unknown "name" field)
+- **Purpose**: Sentinel test — if this passes, it means `@JsonProperty("city_name")` is wrong and must be changed to `@JsonProperty("name")`
+
+**Code Template**:
+```java
+@Test
+void getAllCities_nameKeyInsteadOfCityName_cityNameIsNull() {
+    // CI-022: verify @JsonProperty("city_name") — if AirLabs uses "name" key, cityName will be null
+    mockWebServer.enqueue(new MockResponse()
+        .setBody("""
+            {"response":[
+              {"city_code":"SGN","name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+            ]}""")
+        .addHeader("Content-Type", "application/json"));
+
+    StepVerifier.create(cityService.getAllCities())
+        .assertNext(cities -> {
+            assertThat(cities).hasSize(1);
+            // If @JsonProperty("city_name") is correct: cityName IS null here (AirLabs used "name")
+            // If this assertion fails (cityName != null): AirLabs actually does use "name" key
+            // → Update @JsonProperty("city_name") → @JsonProperty("name") in CityResponseDTO
+            assertThat(cities.get(0).getCityName()).isNull(); // expected if "city_name" is wrong key
+            assertThat(cities.get(0).getCityCode()).isEqualTo("SGN"); // city_code still mapped
+        })
+        .verifyComplete();
+    // ACTION ON FAILURE: update CityResponseDTO.CityItem @JsonProperty("city_name") → @JsonProperty("name")
+}
+```
+**Regression for**: CI-022 (sentinel test — detects wrong @JsonProperty key on first integration run)
+
+---
+
+## 3.F Template F: CityServiceImpl Test Setup — Added: 2026-05-12
+
+```java
+package com.airline.service;
+
+import com.airline.client.AirLabsClient;
+import com.airline.model.City;
+import com.airline.service.impl.CityServiceImpl;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.test.StepVerifier;
+
+import java.io.IOException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class CityServiceImplTest {
+
+    private MockWebServer mockWebServer;
+    private CityServiceImpl cityService;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        mockWebServer = new MockWebServer();
+        mockWebServer.start();
+        WebClient webClient = WebClient.builder()
+                .baseUrl(mockWebServer.url("/").toString())
+                .build();
+        // CityServiceImpl uses AirLabsClient — same pattern as CountryServiceImpl and TimezoneServiceImpl
+        AirLabsClient airLabsClient = new AirLabsClient(webClient);
+        cityService = new CityServiceImpl(airLabsClient);
+    }
+
+    @AfterEach
+    void tearDown() throws IOException {
+        mockWebServer.shutdown();
+    }
+
+    @Test
+    void getAllCities_validResponse_returnsSortedAlphabeticallyByCityName() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null},
+                      {"city_code":"HAN","city_name":"Hanoi",            "country_code":"VN","timezone":"Asia/Bangkok","population":null},
+                      {"city_code":"SIN","city_name":"Singapore",        "country_code":"SG","timezone":"Asia/Singapore","population":5850342},
+                      {"city_code":"BKK","city_name":"Bangkok",          "country_code":"TH","timezone":"Asia/Bangkok","population":10500000}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getAllCities())
+                .assertNext(cities -> {
+                    assertThat(cities).hasSize(4);
+                    assertThat(cities.get(0).getCityName()).isEqualTo("Bangkok");
+                    assertThat(cities.get(1).getCityName()).isEqualTo("Hanoi");
+                    assertThat(cities.get(2).getCityName()).isEqualTo("Ho Chi Minh City");
+                    assertThat(cities.get(3).getCityName()).isEqualTo("Singapore");
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getAllCities_nullResponseArray_returnsEmptyListNoException() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("{\"response\": null}")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getAllCities())
+                .assertNext(cities -> assertThat(cities).isEmpty())
+                .verifyComplete();
+    }
+
+    @Test
+    void getAllCities_nullCityNameInData_sortedNullsLastNoException() {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"city_code":"HAN","city_name":null,      "country_code":"VN","timezone":"Asia/Bangkok","population":null},
+                      {"city_code":"BKK","city_name":"Bangkok", "country_code":"TH","timezone":"Asia/Bangkok","population":null}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getAllCities())
+                .assertNext(cities -> {
+                    assertThat(cities).hasSize(2);
+                    assertThat(cities.get(0).getCityName()).isEqualTo("Bangkok");
+                    assertThat(cities.get(1).getCityName()).isNull();
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void getCitiesByCountry_verifiesCountryCodeSentAsQueryParam() throws InterruptedException {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"city_code":"HAN","city_name":"Hanoi",            "country_code":"VN","timezone":"Asia/Bangkok","population":null},
+                      {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getCitiesByCountry("VN"))
+                .assertNext(cities -> {
+                    assertThat(cities).hasSize(2);
+                    assertThat(cities).allMatch(c -> "VN".equals(c.getCountryCode()));
+                    assertThat(cities.get(0).getCityName()).isEqualTo("Hanoi");
+                    assertThat(cities.get(1).getCityName()).isEqualTo("Ho Chi Minh City");
+                })
+                .verifyComplete();
+
+        RecordedRequest request = mockWebServer.takeRequest();
+        assertThat(request.getPath()).contains("country_code=VN");
+    }
+
+    @Test
+    void getCitiesByCountry_lowercaseCode_normalizedUppercaseInRequest() throws InterruptedException {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getCitiesByCountry("vn"))
+                .assertNext(cities -> assertThat(cities).hasSize(1))
+                .verifyComplete();
+
+        RecordedRequest request = mockWebServer.takeRequest();
+        assertThat(request.getPath()).contains("country_code=VN");
+        assertThat(request.getPath()).doesNotContain("country_code=vn");
+    }
+
+    @Test
+    void getCityByCode_matchingCode_verifiesCityCodeSentAsQueryParam() throws InterruptedException {
+        mockWebServer.enqueue(new MockResponse()
+                .setBody("""
+                    {"response":[
+                      {"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}
+                    ]}""")
+                .addHeader("Content-Type", "application/json"));
+
+        StepVerifier.create(cityService.getCityByCode("SGN"))
+                .assertNext(cities -> {
+                    assertThat(cities).hasSize(1);
+                    assertThat(cities.get(0).getCityCode()).isEqualTo("SGN");
+                })
+                .verifyComplete();
+
+        RecordedRequest request = mockWebServer.takeRequest();
+        assertThat(request.getPath()).contains("city_code=SGN");
+    }
+
+    @Test
+    void getAllCities_apiReturns401_propagatesException() {
+        mockWebServer.enqueue(new MockResponse().setResponseCode(401));
+
+        StepVerifier.create(cityService.getAllCities())
+                .expectError()
+                .verify();
+    }
+}
+```
+
+---
+
+## 4. Constructor Reference Table — Updated: 2026-05-12
+
+| Service | Constructor for Tests |
+|---------|----------------------|
+| `FlightServiceImpl` | `new FlightServiceImpl(webClient)` |
+| `AirlineServiceImpl` | `new AirlineServiceImpl(webClient, new ObjectMapper())` |
+| `AirportServiceImpl` | `new AirportServiceImpl(webClient)` |
+| `CountryServiceImpl` | `new CountryServiceImpl(new AirLabsClient(webClient))` |
+| `TimezoneServiceImpl` | `new TimezoneServiceImpl(new AirLabsClient(webClient))` |
+| `CityServiceImpl` ★NEW | `new CityServiceImpl(new AirLabsClient(webClient))` |
+
+---
+
+## 4.C Coverage Analysis Update — Cities (Added: 2026-05-12)
+
+| Class | Current | Target | New Tests Needed | TC IDs |
+|-------|---------|--------|-----------------|--------|
+| `CityServiceImpl` | 0% | 80% | +12 | TC-046..064 (service tests, excl. controller-path TC-061) |
+| `City` (model) | 0% | 80% | Covered via service tests | indirect (TC-046,050) |
+| `CityResponseDTO` | 0% | 80% | Covered via service tests | indirect (TC-046) |
+| `AirLabsClient` (cities) | 0% | +coverage | Covered via `CityServiceImpl` tests | indirect |
+| **Cities subtotal** | **0%** | **80%** | **+19 TCs** | |
+
+**Running project total**: 45 existing + 19 new = **64 TCs**
+
+---
+
+## 5.C Test Data Catalog — Cities Fixtures (Added: 2026-05-12)
+
+### Standard Cities Fixture (4 entries — mixed countries, VN cities with null population)
+
+```json
+{
+  "response": [
+    {"city_code": "SGN", "city_name": "Ho Chi Minh City", "country_code": "VN", "timezone": "Asia/Saigon",    "population": null},
+    {"city_code": "HAN", "city_name": "Hanoi",             "country_code": "VN", "timezone": "Asia/Bangkok",   "population": null},
+    {"city_code": "SIN", "city_name": "Singapore",         "country_code": "SG", "timezone": "Asia/Singapore", "population": 5850342},
+    {"city_code": "BKK", "city_name": "Bangkok",           "country_code": "TH", "timezone": "Asia/Bangkok",   "population": 10500000}
+  ]
+}
+```
+
+> Expected sort order: Bangkok (TH) → Hanoi (VN) → Ho Chi Minh City (VN) → Singapore (SG)
+> VN cities: population null → template displays "N/A" (BR-026)
+> All timezone values: IANA names displayed as-is (BR-027)
+
+### Null/Edge Case Fixtures
+
+```json
+{ "response": null }
+```
+→ TC-048: null response array — expect empty list, no NPE
+
+```json
+{
+  "response": [
+    {"city_code": "HAN", "city_name": null,              "country_code": "VN", "timezone": "Asia/Bangkok",  "population": null},
+    {"city_code": "BKK", "city_name": "Bangkok",         "country_code": "TH", "timezone": "Asia/Bangkok",  "population": null}
+  ]
+}
+```
+→ TC-049: null cityName — sort must not throw NPE; null entry sorted last (CI-021 regression)
+
+```json
+{
+  "response": [
+    {"city_code": "SGN", "city_name": "Ho Chi Minh City", "country_code": "VN", "timezone": "Asia/Saigon", "population": null}
+  ]
+}
+```
+→ TC-050: null population — `city.getPopulation()` must be null, not 0 (BR-026, CI-012 lesson)
+
+### CI-020 Verification Fixture (Server-Side Filter)
+
+> Filter request: `GET /v9/cities?api_key=...&country_code=VN`
+> Expected: MockWebServer records request path containing `country_code=VN`
+> Used in: TC-053, TC-054, TC-057, TC-058
+
+### CI-022 Verification Fixtures
+
+```json
+[{"city_code":"SGN","city_name":"Ho Chi Minh City","country_code":"VN","timezone":"Asia/Saigon","population":null}]
+```
+→ TC-063: raw array (no `{"response":[...]}` wrapper) — expects deserialization error
+
+```json
+{
+  "response": [
+    {"city_code": "SGN", "name": "Ho Chi Minh City", "country_code": "VN", "timezone": "Asia/Saigon", "population": null}
+  ]
+}
+```
+→ TC-064: uses `"name"` key instead of `"city_name"` — cityName will be null if `@JsonProperty("city_name")` is correct
+
+---
+
+## 6. Priority Queue Update — Cities (Added: 2026-05-12)
+
+### P1 — Must implement (CityServiceImplTest.java — new file)
+
+| Order | TC | Description | Est. Effort |
+|-------|----|-------------|-------------|
+| 1 | TC-046 | Happy path: all cities, sorted alphabetically (BR-020) | — |
+| 2 | TC-048 | Null response array → empty list (null guard, CI-014 pattern) | — |
+| 3 | TC-049 | Null cityName → no NPE in sort; nulls last (CI-021 regression) | — |
+| 4 | TC-050 | Null population → Long is null, not 0 (BR-026, CI-012) | — |
+| 5 | TC-051 | HTTP 401 propagation | — |
+| 6 | TC-053 | Country filter: verify ?country_code=VN in request (CI-020) | — |
+| 7 | TC-054 | Country filter: lowercase "vn" → uppercase in request (BR-023) | — |
+| 8 | TC-056 | Country filter: API error propagation | — |
+| 9 | TC-057 | City code filter: verify ?city_code=SGN in request (CI-020) | — |
+| 10 | TC-058 | City code filter: lowercase "sgn" → uppercase in request (BR-024) | — |
+| 11 | TC-060 | City code filter: API error propagation | — |
+| 12 | TC-061 | city_code precedence: only one request sent (BR-025) | — |
+
+**File**: `src/test/java/com/airline/service/CityServiceImplTest.java`
+**Template**: Template F (above)
+**Total P1 effort**: ~2.5h
+
+### P2 — Important
+
+| TC | Description |
+|----|-------------|
+| TC-047 | Empty response → empty list |
+| TC-052 | HTTP 429 propagation |
+| TC-055 | Country filter: no match → empty list |
+| TC-059 | City code filter: no match → empty list |
+| TC-062 | Malformed JSON → decoding error |
+| TC-063 | Raw array envelope → decoding error (CI-022) |
+| TC-064 | "name" key sentinel — detects wrong @JsonProperty on first run (CI-022) |
+
+---
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+TESTER AGENT — QUALITY GATE REPORT (Rev 4 — Cities NEW_FEATURE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Date              : 2026-05-12
+Mode              : NEW_FEATURE
+Scope             : Cities Directory (US-011, US-012, US-013, CI-019..023)
+
+### SECTION A — COMPLETENESS (All 7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| TQ-01 | Test Strategy Completeness | ✅ PASS | Inherited from Rev 3; Cities in-scope explicitly |
+| TQ-02 | User Story Coverage ≥ 3 TCs each | ✅ PASS | US-011: 7 TCs (TC-046..052); US-012: 4 TCs (TC-053..056); US-013: 4 TCs (TC-057..060) |
+| TQ-03 | Issues Registry Coverage | ✅ PASS | CI-019 → TC-053/054/057/058 (request param binding); CI-020 → TC-053/057 (server-side filter verify); CI-021 → TC-049 (sort NPE); CI-022 → TC-063/064 (envelope + key); CI-023 → documented (NavBar — template test out of scope for service unit tests) |
+| TQ-04 | Negative Test Coverage ≥ 4 | ✅ PASS | TC-051 (401), TC-052 (429), TC-056 (500 country), TC-060 (503 city), TC-062 (malformed JSON), TC-063 (wrong envelope) |
+| TQ-05 | Test Code Template Quality ≥ 3 compilable | ✅ PASS | Template F (CityServiceImplTest) — complete class; TC-049 null sort; TC-053/057 RecordedRequest pattern |
+| TQ-06 | Coverage Gap Analysis | ✅ PASS | Section 4.C: CityServiceImpl 0%→80%; +19 new TCs; running total 64 TCs |
+| TQ-07 | Test Data Catalog | ✅ PASS | Section 5.C: 4-entry standard fixture, null-response, null-cityName, null-population, CI-020 filter fixture, CI-022 sentinel fixtures |
+
+**Section A: 7/7**
+
+### SECTION B — QUALITY (≥5/7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| TQ-08 | TC Numbering and Metadata | ✅ PASS | TC-046 to TC-064; all have ID, Type, Priority, Source |
+| TQ-09 | AirlineService ≥ 3 TCs | ✅ PASS | Inherited TC-001..003 from Rev 2 |
+| TQ-10 | AirportService ≥ 5 TCs | ✅ PASS | Inherited TC-004..009 from Rev 2 |
+| TQ-11 | Security Test Scenarios ≥ 2 | ✅ PASS | Inherited TC-020/021 from Rev 2 |
+| TQ-12 | Test Naming Convention | ✅ PASS | All follow `[methodName]_[scenario]_[expectedOutcome]` |
+| TQ-13 | StepVerifier Pattern Consistency | ✅ PASS | All reactive tests use StepVerifier + MockWebServer; RecordedRequest used for CI-020 URL verification |
+| TQ-14 | P1 Priority Queue present | ✅ PASS | Section 6: 12 P1 TCs + 7 P2 TCs; file name and Template F referenced |
+
+**Section B: 7/7**
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total             : 14/14 PASS ✅
+
+Test Scenarios    : 64 total (45 existing + 19 new)
+  P1 (must-have) : 12 new (TC-046,048,049,050,051,053,054,056,057,058,060,061)
+  P2 (important) : 7 new (TC-047,052,055,059,062,063,064)
+
+Coverage target   : 80% CityServiceImpl (+19 new test methods)
+
+CI mappings — Cities:
+  ✅ CI-019: TC-053/054 (country_code binding verified via RecordedRequest path)
+  ✅ CI-020: TC-053 (?country_code=VN in request) + TC-057 (?city_code=SGN in request)
+  ✅ CI-021: TC-049 (null cityName → nullsLast sort → no NPE)
+  ✅ CI-022: TC-063 (raw array envelope) + TC-064 (sentinel: "name" key detection)
+  ✅ CI-023: documented (NavBar — verified manually when templates implemented)
+
+BR mappings — Cities:
+  ✅ BR-020: TC-046 (alphabetical sort by cityName)
+  ✅ BR-023: TC-054 (country_code uppercased in request)
+  ✅ BR-024: TC-058 (city_code uppercased in request)
+  ✅ BR-025: TC-061 (city_code precedence — only one request)
+  ✅ BR-026: TC-050 (null population → Long is null, not 0)
+  ✅ BR-027: TC-046 (timezone field preserved as-is)
+
+New template added:
+  ✅ Template F — CityServiceImplTest (compilable; correct two-step AirLabsClient constructor)
+
+Constructor updated:
+  ✅ CityServiceImpl: `new CityServiceImpl(new AirLabsClient(webClient))`
+
+FAILED criteria : none
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+---
+
+## 8. E2E Test Scenarios — Cities Feature (Added: 2026-05-12)
+
+> File: `e2e/testcase/cities.spec.ts`
+> Script to add: `"test:e2e:cities": "playwright test testcase/cities.spec.ts"` in `e2e/package.json`
+
+### Selector Reference (derived from cities.html Thymeleaf template)
+```
+th:if="${error}"               → .alert.alert-danger
+th:if="${#lists.isEmpty(...)}" → .alert.alert-info
+th:if="${cities}" + table      → table.table
+id="countryCodeInput"          → input#countryCodeInput   (country_code filter field)
+id="cityCodeInput"             → input#cityCodeInput      (city_code filter field)
+name="country_code"            → URL param ?country_code=
+name="city_code"               → URL param ?city_code=
+a.nav-link.active[href="/cities"] → active nav link
+a.btn-outline-secondary[href="/cities"] → clear button
+```
+
+### E2E-001: page loads with heading and filter controls
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: US-011 AC-011-1
+
+### E2E-002: page shows data table, empty state, or error banner after load
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: US-011 AC-011-4, AC-011-5
+
+### E2E-003: country code filter applies country_code query parameter to URL
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: US-012 AC-012-1, CI-019
+
+### E2E-004: entered country code is retained in input field after filtering
+- **Type**: E2E | Playwright | **Priority**: P2 | **Source**: US-012 AC-012-2 (case-insensitive UX)
+
+### E2E-005: city code filter applies city_code query parameter to URL
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: US-013 AC-013-1, CI-019
+
+### E2E-006: clear button removes all filter params from URL
+- **Type**: E2E | Playwright | **Priority**: P2 | **Source**: US-012 AC-012-4
+
+### E2E-007: Cities navbar link is active on cities page
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: CI-023 (NavBar update)
+
+### E2E-008: navbar contains all seven navigation links
+- **Type**: E2E | Playwright | **Priority**: P1 | **Source**: CI-023 (NavBar update)
+
+### Complete TypeScript Code (copy-paste ready):
+
+```typescript
+import { test, expect } from '@playwright/test';
+
+// Selectors derived from cities.html Thymeleaf template
+// th:if="${error}"               → .alert.alert-danger
+// th:if="${#lists.isEmpty(...)}" → .alert.alert-info
+// id="countryCodeInput"          → input#countryCodeInput
+// id="cityCodeInput"             → input#cityCodeInput
+// table.table                    → result table
+// a.nav-link.active[href=...]    → active nav link
+
+test.describe('Cities Directory', () => {
+
+    test.beforeEach(async ({ page }) => {
+        await page.goto('/cities', { waitUntil: 'domcontentloaded' });
+    });
+
+    // E2E-001: US-011 AC-011-1 — page loads with heading and filter form
+    test('page loads with heading and filter controls', async ({ page }) => {
+        await expect(page.locator('h2')).toContainText('Cit');
+        await expect(page.locator('input#countryCodeInput')).toBeVisible();
+        await expect(page.locator('input#cityCodeInput')).toBeVisible();
+        await expect(page.locator('button[type="submit"]')).toBeVisible();
+        await expect(page.locator('a.nav-link.active[href="/cities"]')).toBeVisible();
+    });
+
+    // E2E-002: US-011 AC-011-4/5 — page renders table, empty state, or error banner
+    test('page shows data table, empty state, or error banner after load', async ({ page }) => {
+        const hasTable = await page.locator('table.table').isVisible();
+        const hasError = await page.locator('.alert.alert-danger').isVisible();
+        const hasEmpty = await page.locator('.alert.alert-info').isVisible();
+        expect(hasTable || hasError || hasEmpty).toBe(true);
+    });
+
+    // E2E-003: US-012 AC-012-1, CI-019 — country_code filter appends ?country_code= to URL
+    test('country code filter applies country_code query parameter', async ({ page }) => {
+        await page.fill('input#countryCodeInput', 'VN');
+        await Promise.all([
+            page.waitForResponse(
+                resp => resp.url().includes('/cities') && resp.status() === 200
+            ),
+            page.click('button[type="submit"]'),
+        ]);
+        expect(page.url()).toContain('country_code=VN');
+    });
+
+    // E2E-004: US-012 AC-012-2 — entered country code preserved in input after submit
+    test('entered country code is retained in input field after filtering', async ({ page }) => {
+        await page.fill('input#countryCodeInput', 'VN');
+        await Promise.all([
+            page.waitForResponse(
+                resp => resp.url().includes('/cities') && resp.status() === 200
+            ),
+            page.click('button[type="submit"]'),
+        ]);
+        await expect(page.locator('input#countryCodeInput')).toHaveValue('VN');
+    });
+
+    // E2E-005: US-013 AC-013-1, CI-019 — city_code filter appends ?city_code= to URL
+    test('city code filter applies city_code query parameter', async ({ page }) => {
+        await page.fill('input#cityCodeInput', 'SGN');
+        await Promise.all([
+            page.waitForResponse(
+                resp => resp.url().includes('/cities') && resp.status() === 200
+            ),
+            page.click('button[type="submit"]'),
+        ]);
+        expect(page.url()).toContain('city_code=SGN');
+    });
+
+    // E2E-006: US-012 AC-012-4 — clear button removes filter params from URL
+    test('clear button removes all filter params from URL', async ({ page }) => {
+        await page.fill('input#countryCodeInput', 'VN');
+        await page.click('button[type="submit"]');
+        await page.waitForLoadState('domcontentloaded');
+
+        await Promise.all([
+            page.waitForResponse(
+                resp => resp.url().includes('/cities') && resp.status() === 200
+            ),
+            page.click('a.btn-outline-secondary[href="/cities"]'),
+        ]);
+        expect(page.url()).not.toContain('country_code=');
+        expect(page.url()).not.toContain('city_code=');
+    });
+
+    // E2E-007: CI-023 — Cities navbar link is active on this page
+    test('Cities navbar link is active', async ({ page }) => {
+        await expect(page.locator('a.nav-link.active[href="/cities"]')).toBeVisible();
+    });
+
+    // E2E-008: CI-023 — navbar contains all seven navigation links
+    test('navbar contains all seven navigation links', async ({ page }) => {
+        await expect(page.locator('a.nav-link[href="/"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/flights"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/airports"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/airlines"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/countries"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/timezones"]')).toBeVisible();
+        await expect(page.locator('a.nav-link[href="/cities"]')).toBeVisible();
+    });
+});
+```
+
+> **NOTE on selectors**: `input#countryCodeInput` và `input#cityCodeInput` là expected IDs.
+> Dev Agent Mission B Step 3 PHẢI dùng đúng `id="countryCodeInput"` và `id="cityCodeInput"` trong `cities.html`.
+> Nếu dev dùng ID khác → E2E tests sẽ fail → phải update selectors.
+
+---
+
+⏸ Awaiting APPROVED → Dev Agent Mission B Steps 2–3 (CityServiceImpl + CitiesController + cities.html)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

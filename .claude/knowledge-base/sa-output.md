@@ -898,3 +898,309 @@ Critical design decisions documented:
 ✅ APPROVED — 2026-05-08
 → Continuing pipeline → Dev Agent Mission B (NEW_FEATURE: Timezones — implementation)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+---
+
+## [CITIES FEATURE — Added: 2026-05-12]
+
+### Component Architecture Update (Added: 2026-05-12)
+
+New components added to all 3 layers:
+
+```mermaid
+graph TB
+    subgraph "Presentation Layer ★NEW"
+        CitC["CitiesController ★NEW\nGET /cities"]
+        CitV["cities.html ★NEW"]
+    end
+
+    subgraph "Service Layer ★NEW"
+        CitS["CityService (I) ★NEW"]
+        CitSI["CityServiceImpl ★NEW\ngetAllCities()\ngetCitiesByCountry(code)\ngetCityByCode(cityCode)"]
+    end
+
+    subgraph "Domain Layer ★NEW"
+        M6["City ★NEW\ncityCode · cityName\ncountryCode · timezone\npopulation (Long — nullable)"]
+        D6["CityResponseDTO ★NEW\n{response:[CityResponse]}\nCityResponse:\n  city_code · city_name\n  country_code · timezone\n  population (Long)"]
+    end
+
+    subgraph "Infrastructure (extended)"
+        ALC["AirLabsClient (existing)\n+ fetchAllCities() ★NEW\n+ fetchCitiesByCountry(code) ★NEW\n+ fetchCityByCode(cityCode) ★NEW"]
+        WC["WebClient Bean (existing)"]
+    end
+
+    CitC --> CitV
+    CitC --> CitS --> CitSI --> ALC --> WC
+    CitSI --> D6 --> M6
+```
+
+> **Filter note**: `CityServiceImpl` uses **server-side** filters — `country_code` and `city_code` are passed as query params to AirLabs `/v9/cities`. This is the same pattern as Countries (AG-004 server-side preferred), NOT the client-side pattern used by Timezones (AG-010). ⚠️ See AG-013: server-side filter support must be verified on first integration test.
+
+> **Precedence rule (BR-025)**: When both `country_code` and `city_code` are provided, `city_code` takes precedence and `country_code` is ignored. CitiesController handles this before delegating to the service.
+
+---
+
+### DFD Flow 6 ★NEW: Browse / Filter Cities (Added: 2026-05-12)
+
+```
+Browser
+  │ GET /cities                            (all cities)
+  │ GET /cities?country_code=VN            (filter by country — SERVER-SIDE assumed)
+  │ GET /cities?city_code=SGN              (filter by IATA code — SERVER-SIDE assumed)
+  ▼
+CitiesController.showCitiesPage(country_code?, city_code?, Model)
+  │ Normalize: both params trimmed + uppercased (BR-023, BR-024)
+  │ Priority check (BR-025):
+  │   city_code != null    → cityService.getCityByCode(city_code)
+  │   country_code != null → cityService.getCitiesByCountry(country_code)
+  │   both null            → cityService.getAllCities()
+  ▼
+CityServiceImpl.[method]()
+  │ → AirLabsClient.[fetch method]
+  │ WebClient GET https://airlabs.co/api/v9/cities
+  │   + ?api_key=KEY
+  │   + ?country_code=VN   (if country filter — forwarded server-side)
+  │   + ?city_code=SGN     (if city code filter — forwarded server-side)
+  ▼
+AirLabs API
+  │ { "response": [ {city_code, city_name, country_code, timezone, population}, ... ] }
+  │                  ↑ String    ↑ String   ↑ String      ↑ String  ↑ Long (Paid/nullable)
+  │   ⚠️ Envelope {"response":[...]} assumed — verify on first integration test (AG-013)
+  ▼
+CityServiceImpl
+  │ bodyToMono(CityResponseDTO.class)         ← dto-wrapper-pattern
+  │ .map(dto → List<City>)
+  │   null guard: dto.getItems() == null → return List.of()
+  │   population: Long (nullable — null if free plan, BR-026)
+  │ .map(list → sorted by cityName ASC)       ← BR-020: alphabetical order
+  ▼
+CitiesController
+  │ model.addAttribute("cities", cities)
+  │ model.addAttribute("searchCountryCode", country_code)
+  │ model.addAttribute("searchCityCode", city_code)
+  │ .thenReturn("cities")
+  ▼
+Thymeleaf: cities.html
+  │ th:each="city : ${cities}"
+  │ Population: formatted with thousand separators; "N/A" when null (BR-026)
+  │ Timezone: displayed as-is from AirLabs (IANA name, BR-027)
+  ▼
+Browser (HTML)
+
+FILTER ARCHITECTURE COMPARISON:
+  Countries: SERVER-SIDE via AirLabs (confirmed)       ← preferred pattern
+  Cities:    SERVER-SIDE via AirLabs (assumed — AG-013) ← same intent
+  Timezones: CLIENT-SIDE in-memory (confirmed)          ← forced by AirLabs limitation
+
+ERROR PATH: doOnError logs, model gets "error" attribute, template shows alert banner
+```
+
+---
+
+### API Contract 4.8 ★NEW: GET /cities (Added: 2026-05-12)
+
+**Description**: City directory with optional server-side filtering by country code or IATA city code
+**Template**: `cities.html`
+**Query Params**:
+| Param | Type | Required | Description |
+|-------|------|---------|-------------|
+| `country_code` | String | No | ISO-2 country code (e.g., "VN", "SG") — forwarded to AirLabs server-side |
+| `city_code` | String | No | IATA city code (e.g., "SGN", "HAN") — forwarded to AirLabs server-side |
+
+**Filter Logic**:
+
+- Neither param → `GET /v9/cities?api_key=KEY` (all cities)
+- `country_code=VN` only → `GET /v9/cities?api_key=KEY&country_code=VN`
+- `city_code=SGN` only → `GET /v9/cities?api_key=KEY&city_code=SGN`
+- Both present → `city_code` takes precedence; `country_code` is dropped (BR-025)
+- Both params normalized to uppercase before use (BR-023, BR-024)
+
+**Model Attributes**:
+
+```
+cities             : List<City>
+  - cityCode       : String   (IATA city code, e.g., "SGN")
+  - cityName       : String   (English city name, e.g., "Ho Chi Minh City")
+  - countryCode    : String   (ISO-2 country code, e.g., "VN")
+  - timezone       : String   (IANA timezone name, e.g., "Asia/Saigon")
+  - population     : Long     (nullable — null if free plan; display as "N/A")
+searchCountryCode  : String   (echo back for form re-population)
+searchCityCode     : String   (echo back for form re-population)
+error              : String   (present only on AirLabs API failure)
+```
+
+**Error Behavior**: AirLabs timeout/error → `doOnError` logs → model gets `error` attribute → `<div th:if="${error}">` alert banner
+
+---
+
+### AirLabs Integration Update (Added: 2026-05-12)
+
+Additional endpoint added to Section 5 table:
+
+| Endpoint          | Feature             | Server/Client Filter                    | Notes                                 |
+| ----------------- | ------------------- | --------------------------------------- | ------------------------------------- |
+| `GET /v9/cities`  | Cities Browse/Filter | Server-side: `country_code`, `city_code` ⚠️ assumed | ~thousands of records; population = Paid plan |
+
+**Cities Response Fields**:
+
+```json
+{
+  "response": [
+    {
+      "city_code":    "SGN",
+      "city_name":    "Ho Chi Minh City",
+      "country_code": "VN",
+      "timezone":     "Asia/Saigon",
+      "population":   8993082
+    }
+  ]
+}
+```
+
+> ⚠️ **Verification required (AG-013)**: The `{"response":[...]}` envelope and both `country_code` / `city_code` server-side filter params are **assumed** based on the Countries endpoint pattern. Must confirm on first integration test. If AirLabs does not support these params, `CityServiceImpl` must fall back to client-side in-memory filtering (same as `TimezoneServiceImpl`).
+
+**DTO Mapping**:
+
+```java
+public class CityResponseDTO {
+    @JsonProperty("response")
+    private List<CityResponse> items;   // ← mandatory @JsonProperty
+
+    @Data @NoArgsConstructor @AllArgsConstructor
+    public static class CityResponse {
+        @JsonProperty("city_code")    private String cityCode;
+        @JsonProperty("city_name")    private String cityName;
+        @JsonProperty("country_code") private String countryCode;
+        @JsonProperty("timezone")     private String timezone;
+        @JsonProperty("population")   private Long   population;  // Long — nullable
+    }
+}
+```
+
+> Use `Long` (not `long`) for `population` — same pattern as `Country.population`. Avoids NPE when AirLabs returns null on Free plan.
+
+**AirLabsClient — New Methods**:
+
+```java
+// GET /v9/cities?api_key=KEY
+public Mono<CityResponseDTO> fetchAllCities() { ... }
+
+// GET /v9/cities?api_key=KEY&country_code=VN
+public Mono<CityResponseDTO> fetchCitiesByCountry(String countryCode) { ... }
+
+// GET /v9/cities?api_key=KEY&city_code=SGN
+public Mono<CityResponseDTO> fetchCityByCode(String cityCode) { ... }
+```
+
+Follow the `executeCountriesRequest` shared-execution pattern already in `AirLabsClient`:
+- Shared private `executeCitiesRequest(String countryCode, String cityCode)` method
+- Only non-null params appended as query params
+- Same HTTP error classification: 401 / 403 / 429 / 5xx → `AirLabsApiException`
+- Same 25s timeout guard
+- `CITIES_PATH = "/v9/cities"` constant
+
+---
+
+### Domain Model Update (Added: 2026-05-12)
+
+New classes added to Section 6 domain model:
+
+```mermaid
+classDiagram
+    class City {
+        +String cityCode
+        +String cityName
+        +String countryCode
+        +String timezone
+        +Long population
+    }
+    class CityResponseDTO {
+        +List~CityResponse~ items
+    }
+    class CityResponse {
+        +String cityCode
+        +String cityName
+        +String countryCode
+        +String timezone
+        +Long population
+    }
+    CityResponseDTO --> CityResponse : contains
+    CityResponse ..> City : maps to
+
+    note for City "★NEW\npopulation Long (nullable)\nfree plan → null\nAll other fields: Free plan"
+    note for CityResponseDTO "★NEW\nSame dto-wrapper-pattern\n@JsonProperty(response)"
+```
+
+---
+
+### Architecture Gaps Update (Added: 2026-05-12)
+
+New gaps added to Section 8 gap table:
+
+| Gap ID | Area                          | Current State                                                                                                                     | Risk   | Recommendation                                                                                                                        |
+| ------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| AG-013 | API Contract Verification     | `/v9/cities` server-side filter params (`country_code`, `city_code`) and `{"response":[...]}` envelope are assumed — not confirmed | HIGH   | Confirm on first integration test; if params not supported, fall back to client-side in-memory filter (same as `TimezoneServiceImpl`) |
+| AG-014 | Cities Population Null Safety | `population` is Long — AirLabs returns null on Free plan; unhandled NPE if comparator or display code doesn't null-check           | MEDIUM | Null-check in template: `th:text="${city.population != null ? #numbers.formatInteger(...) : 'N/A'}"` |
+
+---
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SA AGENT — QUALITY GATE REPORT (Rev 4 — Cities NEW_FEATURE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Date  : 2026-05-12
+Mode  : NEW_FEATURE
+Scope : Cities Directory (F-011, F-012, F-013)
+
+### SECTION A — COMPLETENESS (All 7 must pass)
+
+| ID    | Criterion                     | Result  | Comment                                                                                       |
+| ----- | ----------------------------- | ------- | --------------------------------------------------------------------------------------------- |
+| SQ-01 | System Context Diagram        | ✅ PASS | Inherited from Rev 3 — AirLabs external system unchanged; Cities adds no new external actor   |
+| SQ-02 | 3-Layer Architecture          | ✅ PASS | Component update diagram shows CitC/CitS/CitSI/Domain/DTO across all 3 layers + AirLabsClient |
+| SQ-03 | API Contract for new endpoint | ✅ PASS | Contract 4.8 GET /cities — params, precedence logic, model attributes, error behavior         |
+| SQ-04 | ≥1 DFD per primary use case   | ✅ PASS | DFD Flow 6 covers Browse + Country filter + IATA filter (all 3 paths + precedence branch)     |
+| SQ-05 | Deployment Architecture       | ✅ PASS | Inherited from Rev 3 — no env var or port change needed for Cities feature                    |
+| SQ-06 | AirLabs integration spec      | ✅ PASS | /v9/cities added; response fields + DTO mapping + AirLabsClient method signatures documented  |
+| SQ-07 | Architecture Gaps ≥6          | ✅ PASS | 2 new gaps (AG-013, AG-014); cumulative total = 14 gaps                                       |
+
+**Section A: 7/7**
+
+### SECTION B — QUALITY (≥5/7 must pass)
+
+| ID    | Criterion                            | Result  | Comment                                                                              |
+| ----- | ------------------------------------ | ------- | ------------------------------------------------------------------------------------ |
+| SQ-08 | webflux-mono-pattern documented      | ✅ PASS | DFD Flow 6 shows Mono chain: bodyToMono → .map → .map(sort) → .thenReturn           |
+| SQ-09 | dto-wrapper-pattern documented       | ✅ PASS | CityResponseDTO mapping shown; @JsonProperty("response") mandatory note              |
+| SQ-10 | Blocking bridge anti-pattern noted   | ✅ PASS | Inherited AG-005 from Rev 2; Cities follows same Mono<String> reactive pattern       |
+| SQ-11 | No-auth stated explicitly            | ✅ PASS | Inherited AG-001 from Rev 2                                                          |
+| SQ-12 | No-DB stated explicitly              | ✅ PASS | Inherited domain note; City POJO is stateless — no JPA, no JDBC                     |
+| SQ-13 | Mermaid diagrams syntactically valid | ✅ PASS | graph TB + classDiagram — standard Mermaid syntax; no C4 change needed              |
+| SQ-14 | Error behavior for new endpoint      | ✅ PASS | Contract 4.8 includes Error Behavior; DFD Flow 6 shows ERROR PATH                   |
+
+**Section B: 7/7**
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total  : 14/14 PASS ✅
+
+FAILED criteria : none
+WARN criteria   : none
+
+New items added:
+  Components     : CitiesController, CityService (I), CityServiceImpl, CityResponseDTO, City
+  AirLabsClient  : fetchAllCities(), fetchCitiesByCountry(), fetchCityByCode() + executeCitiesRequest() shared method
+  DFDs           : Flow 6 (Browse + Country filter + IATA filter — all 3 paths + precedence)
+  API Contracts  : 4.8 GET /cities
+  AirLabs Endpoints: GET /v9/cities (+ response fields + DTO mapping + client method signatures)
+  Domain Model   : City + CityResponseDTO + CityResponse
+  Architecture Gaps: AG-013, AG-014
+
+Critical design decisions documented:
+  ✅ city_code takes precedence over country_code when both provided (BR-025 → Contract 4.8 Filter Logic)
+  ✅ Both params normalized to uppercase before forwarding (BR-023, BR-024)
+  ✅ population uses Long (not long) — null-safe for Free plan (BR-026 + AG-014)
+  ✅ AirLabsClient extension follows executeCitiesRequest shared-method pattern
+  ✅ Server-side filter assumption flagged as HIGH risk (AG-013) — verify on first integration test
+  ✅ Fallback path documented: if AG-013 confirmed unsupported → client-side filter like TimezoneServiceImpl
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏸ Awaiting APPROVED → Dev Agent
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

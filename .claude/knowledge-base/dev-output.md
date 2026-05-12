@@ -920,3 +920,341 @@ New issues introduced           : 0
 ✅ APPROVED — 2026-05-08
    → Continuing pipeline → Tester Agent (Timezones test plan)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+---
+
+## [CITIES FEATURE — Added: 2026-05-12 — Mission A: Code Analyzer]
+
+### 1.8 CityServiceImpl ★NEW — Implementation Blueprint
+
+> No source files exist yet — analysis is based on BA spec (US-011–013, BR-020–027), SA spec (DFD Flow 6, Contract 4.8), and patterns from existing services. CityServiceImpl follows AirLabsClient-based pattern established by CountryServiceImpl and TimezoneServiceImpl (NOT direct WebClient injection — see Pattern CAVEAT §5.2).
+
+**Class structure** (following `service-impl-pattern.md` + AirLabsClient deviation):
+```java
+package com.airline.service.impl;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class CityServiceImpl implements CityService {
+
+    private final AirLabsClient airLabsClient;   // ← uses client layer, not WebClient directly
+                                                  //   (same as CountryServiceImpl, TimezoneServiceImpl)
+```
+
+---
+
+**Method**: `getAllCities()` — Reactive Chain:
+```
+Step 1: airLabsClient.fetchAllCities()
+        → AirLabsClient: webClient.get()
+            .uri(/v9/cities?api_key=KEY)
+            .retrieve()
+            .bodyToMono(CityResponseDTO.class)
+        → Buffer: 10MB (shared WebClientConfig)
+        → Timeout: 25s (AirLabsClient REQUEST_TIMEOUT constant)
+
+Step 2: .map(dto → convertToSortedList(dto))
+        → null guard: if dto == null || dto.getResponse() == null → List.of()  ← CI-014 lesson
+        → Stream: .filter(Objects::nonNull) on each CityResponse item
+        → Map: each CityResponse → City via convertToCity()
+        → Sort: by cityName ASC                ← ⚠️ CI-021: NPE if cityName is null
+
+Step 3: .doOnError(e → log.error("Failed to fetch all cities: {}", e.getMessage()))
+        → Logs on failure — no recovery (AG-004, pre-existing)
+
+[CitiesController]: result
+    .doOnNext(cities → model.addAttribute("cities", cities))
+    .doOnError(error → { log.error(...); model.addAttribute("error", "...") })
+    .thenReturn("cities")
+
+Known issues: CI-020 (AG-013: server-side filter not verified for this path)
+              CI-021 (sort NPE if cityName null)
+```
+
+---
+
+**Method**: `getCitiesByCountry(String countryCode)` — Reactive Chain:
+```
+Step 1: airLabsClient.fetchCitiesByCountry(countryCode)
+        → AirLabsClient: webClient.get()
+            .uri(/v9/cities?api_key=KEY&country_code=VN)  ← SERVER-SIDE filter param
+        → ⚠️ CI-020: if AirLabs ignores this param, full dataset returned silently
+        → No client-side fallback filter — assumes server filters correctly
+
+Step 2–3: IDENTICAL to getAllCities() — same null guard + sort + doOnError
+
+[CitiesController]: city_code is null → normalizedCountryCode != null →
+    calls getCitiesByCountry(normalizedCountryCode)
+
+Known issues: CI-020 (HIGH: silent failure if AirLabs ignores country_code param)
+              CI-021 (sort NPE if cityName null)
+```
+
+---
+
+**Method**: `getCityByCode(String cityCode)` — Reactive Chain:
+```
+Step 1: airLabsClient.fetchCityByCode(cityCode)
+        → AirLabsClient: webClient.get()
+            .uri(/v9/cities?api_key=KEY&city_code=SGN)   ← SERVER-SIDE filter param
+        → Single city expected (may return List with 0 or 1 entries)
+        → ⚠️ CI-020: same server-side filter concern
+
+Step 2–3: IDENTICAL to getAllCities()
+
+[CitiesController]: city_code param present (takes precedence per BR-025) →
+    calls getCityByCode(normalizedCityCode)
+
+Known issues: CI-020 (HIGH: server-side filter unverified)
+```
+
+---
+
+**AirLabsClient extension — new methods blueprint**:
+```java
+private static final String CITIES_PATH = "/v9/cities";
+
+public Mono<CityResponseDTO> fetchAllCities() {
+    return executeCitiesRequest(null, null);
+}
+public Mono<CityResponseDTO> fetchCitiesByCountry(String countryCode) {
+    return executeCitiesRequest(countryCode, null);
+}
+public Mono<CityResponseDTO> fetchCityByCode(String cityCode) {
+    return executeCitiesRequest(null, cityCode);
+}
+
+private Mono<CityResponseDTO> executeCitiesRequest(String countryCode, String cityCode) {
+    return webClient.get()
+        .uri(uriBuilder -> {
+            var builder = uriBuilder.path(CITIES_PATH).queryParam("api_key", apiKey);
+            if (countryCode != null) builder.queryParam("country_code", countryCode);
+            if (cityCode != null)    builder.queryParam("city_code", cityCode);
+            return builder.build();
+        })
+        .retrieve()
+        .onStatus(s -> s.value() == 401, r -> Mono.error(new AirLabsApiException("API key rejected (HTTP 401).")))
+        .onStatus(s -> s.value() == 403, r -> Mono.error(new AirLabsApiException("Access forbidden (HTTP 403). Check plan tier.")))
+        .onStatus(s -> s.value() == 429, r -> Mono.error(new AirLabsApiException("Rate limit exceeded (HTTP 429).")))
+        .onStatus(s -> s.is5xxServerError(), r -> Mono.error(new AirLabsApiException("AirLabs server error.")))
+        .bodyToMono(CityResponseDTO.class)
+        .timeout(REQUEST_TIMEOUT, Mono.error(new AirLabsApiException("AirLabs request timed out.")))
+        .doOnSuccess(dto -> log.debug("AirLabs cities response: {} records",
+                (dto != null && dto.getResponse() != null) ? dto.getResponse().size() : 0))
+        .doOnError(AirLabsApiException.class, e -> log.warn("AirLabs API error: {}", e.getMessage()))
+        .doOnError(e -> !(e instanceof AirLabsApiException), e -> log.error("Unexpected cities error: {}", e.getMessage()));
+}
+```
+
+---
+
+**convertToCity() — field mapping blueprint**:
+```java
+private City convertToCity(CityResponseDTO.CityItem item) {
+    City city = new City();
+    city.setCityCode(item.getCityCode());         // JSON: "city_code"    → cityCode
+    city.setCityName(item.getCityName());         // JSON: "city_name"    → cityName  ← ⚠️ CI-022: verify key
+    city.setCountryCode(item.getCountryCode());   // JSON: "country_code" → countryCode
+    city.setTimezone(item.getTimezone());         // JSON: "timezone"     → timezone
+    city.setPopulation(item.getPopulation());     // JSON: "population"   → population (Long, null on free plan)
+    return city;
+}
+```
+
+---
+
+### 1.9 CitiesController ★NEW — Implementation Blueprint
+
+```java
+@Controller
+@RequiredArgsConstructor
+@Slf4j
+public class CitiesController {
+
+    private final CityService cityService;
+
+    @GetMapping("/cities")
+    public Mono<String> showCitiesPage(
+            @RequestParam(name = "country_code", required = false) String countryCode,  // ← CI-019: must use name=
+            @RequestParam(name = "city_code",    required = false) String cityCode,
+            Model model) {
+
+        // BR-023, BR-024: normalize to uppercase
+        final String normalizedCountryCode = (countryCode != null && !countryCode.isBlank())
+                ? countryCode.trim().toUpperCase() : null;
+        final String normalizedCityCode = (cityCode != null && !cityCode.isBlank())
+                ? cityCode.trim().toUpperCase() : null;
+
+        model.addAttribute("searchCountryCode", normalizedCountryCode);
+        model.addAttribute("searchCityCode",    normalizedCityCode);
+
+        // BR-025: city_code takes precedence over country_code
+        Mono<List<City>> result;
+        if (normalizedCityCode != null) {
+            result = cityService.getCityByCode(normalizedCityCode);
+        } else if (normalizedCountryCode != null) {
+            result = cityService.getCitiesByCountry(normalizedCountryCode);
+        } else {
+            result = cityService.getAllCities();
+        }
+
+        return result
+                .doOnNext(cities -> model.addAttribute("cities", cities))
+                .doOnError(error -> {
+                    log.error("Error fetching cities: {}", error.getMessage());
+                    model.addAttribute("error", "Failed to fetch city data. Please try again.");
+                })
+                .thenReturn("cities");
+    }
+}
+```
+
+**⚠️ CI-019**: `@RequestParam(name = "country_code")` and `@RequestParam(name = "city_code")` — the `name` (or `value`) attribute is REQUIRED because the URL params contain underscores and Java variable names are camelCase. Without `name=`, Spring would bind `?countryCode=` instead of `?country_code=`, breaking the API contract silently.
+
+---
+
+### 2.6 City ★NEW: JSON → DTO → Model (Added: 2026-05-12)
+
+| AirLabs JSON Key | @JsonProperty | DTO Field (Type) | Model Field (Type) | Notes |
+|-----------------|--------------|-----------------|-------------------|-------|
+| `city_code` | `city_code` | `cityCode` (String) | `cityCode` (String) | ✅ IATA city code (e.g., "SGN") |
+| `city_name` | `city_name` | `cityName` (String) | `cityName` (String) | ⚠️ CI-022: verify key is `city_name` not `name`; wrong key = silent null display |
+| `country_code` | `country_code` | `countryCode` (String) | `countryCode` (String) | ✅ Same as Timezone pattern; null possible |
+| `timezone` | `timezone` | `timezone` (String) | `timezone` (String) | ✅ IANA name; used as-is per BR-027 |
+| `population` | `population` | `population` (Long) | `population` (Long) | ⚠️ Paid plan — null on Free; display "N/A"; CI-012 lesson: Long not Integer |
+
+**JSON key naming convention**: AirLabs uses underscore-delimited keys for Cities (e.g., `city_code`, `city_name`, `country_code`) — same pattern as Airport (`iata_code`, `icao_code`) and Timezone (`country_code`). All `@JsonProperty` values must match exactly including underscores.
+
+**Free plan availability**: `city_code`, `city_name`, `country_code`, `timezone` — all free. `population` — Paid plan (may be null).
+
+---
+
+### 3.2 New Issues — Cities Feature (CI-019 to CI-023, Added: 2026-05-12)
+
+| ID | Severity | Location | Description | Recommendation |
+|----|---------|---------|-------------|----------------|
+| CI-019 | HIGH | `CitiesController.java` (blueprint) | URL params `country_code` and `city_code` use underscores. Without `@RequestParam(name = "country_code")`, Spring MVC binds `?countryCode=` instead — API contract broken silently | Always use `@RequestParam(name = "country_code", required = false) String countryCode` — `name` attribute is mandatory when URL param differs from Java variable name |
+| CI-020 | HIGH | `CityServiceImpl.java` + `AirLabsClient.java` (blueprint) | `?country_code=VN` and `?city_code=SGN` passed as server-side AirLabs filter params (AG-013). If AirLabs `/v9/cities` does not support these params, it ignores them silently and returns full dataset — user sees wrong results with no error | Verify on first integration test by inspecting result count and content. Fallback: add client-side in-memory filter in `convertToSortedList()` same as `TimezoneServiceImpl` |
+| CI-021 | MEDIUM | `CityServiceImpl.java` (blueprint) | `Comparator.comparing(City::getCityName)` throws NPE if `cityName` is null — AirLabs could return a city entry with null name | Use `Comparator.comparing(City::getCityName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))` or add `.filter(item -> item.getCityName() != null)` before mapping |
+| CI-022 | MEDIUM | `CityResponseDTO.java` (blueprint) | JSON key for city name assumed to be `city_name` — SA spec and BA spec both state this but live AirLabs API may use `name` instead. Wrong `@JsonProperty` = `cityName` is null in all responses silently | Confirm `city_name` vs `name` key on first integration test; if wrong, update `@JsonProperty` and retest |
+| CI-023 | LOW | All 6 existing templates (blueprint) | NavBar update required: index, flights, airports, airlines, countries, timezones all need `<a href="/cities">Cities</a>` link. Missing any template = broken navigation | Implement NavBar update in Mission B as final checklist step (same as Countries + Timezones feature pattern) |
+
+**Updated Issues Summary**:
+- CRITICAL: 1 (CI-001)
+- HIGH: 9 (CI-002, CI-003, CI-004, CI-005, CI-014, CI-016, CI-017, CI-019, CI-020)
+- MEDIUM: 8 (CI-006, CI-007, CI-011, CI-012, CI-013, CI-018, CI-021, CI-022)
+- LOW: 5 (CI-008, CI-009, CI-010, CI-015, CI-023)
+- **Total: 23 issues (CI-001 to CI-023)**
+
+---
+
+### 4.2 Test Coverage Update — Cities (Added: 2026-05-12)
+
+| Service | Current % | Target % | Missing Tests | Priority |
+|---------|----------|---------|--------------|---------|
+| `CityServiceImpl` | 0% | 80% | getAllCities (happy, empty, null, error), getCitiesByCountry, getCityByCode, null cityName, null population, sort order, AG-013 verify | **P1 ★NEW** |
+
+**Key test scenarios for CityServiceImpl**:
+
+| TC# | Scenario | Method | MockResponse | CI Coverage |
+|----|---------|--------|-------------|------------|
+| T-CT01 | Happy path — all cities | `getAllCities()` | `{"response":[{city_code:"SGN",city_name:"Ho Chi Minh City",country_code:"VN",timezone:"Asia/Saigon",population:null}]}` | Happy path |
+| T-CT02 | Empty list | `getAllCities()` | `{"response":[]}` | Edge case |
+| T-CT03 | Null response body | `getAllCities()` | `{"response":null}` → expect `List.of()` | CI-014 pattern |
+| T-CT04 | Sort order verified | `getAllCities()` | Multi-city response → assert cityName alphabetical | BR-020 |
+| T-CT05 | Filter by country | `getCitiesByCountry("VN")` | Verify `?country_code=VN` in request URL | CI-020 (server-side) |
+| T-CT06 | Filter by city code | `getCityByCode("SGN")` | Verify `?city_code=SGN` in request URL | CI-020 (server-side) |
+| T-CT07 | Null cityName in data | `getAllCities()` | Entry with null `city_name` | No NPE — CI-021 |
+| T-CT08 | Null population — free plan | `getAllCities()` | Entry with null `population` | City.population == null → no NPE |
+| T-CT09 | AG-013: city_name vs name key | `getAllCities()` | Response with `"name":"..."` key | Detect wrong @JsonProperty — CI-022 |
+| T-CT10 | HTTP 401 | `getAllCities()` | MockWebServer → 401 → AirLabsApiException | Error propagation |
+| T-CT11 | HTTP 429 — rate limit | `getAllCities()` | MockWebServer → 429 → AirLabsApiException | Rate limit |
+| T-CT12 | Malformed JSON | `getAllCities()` | Invalid JSON | Jackson deserialization failure |
+| T-CT13 | Both params: city_code precedence | Via controller test | country_code=VN&city_code=SGN → only city_code forwarded | BR-025 |
+| T-CT14 | Envelope format: raw array | `getAllCities()` | `[{city_code:...}]` (no wrapper) | AG-013 / CI-022 variant |
+
+---
+
+### 5.2 Patterns Confirmed — Cities (Added: 2026-05-12)
+
+| Pattern | Status | Evidence |
+|---------|--------|----------|
+| webflux-mono-pattern | ✅ Confirmed | CityServiceImpl blueprint: airLabsClient.fetchX() → .map() → .doOnError() — same chain as TimezoneServiceImpl |
+| dto-wrapper-pattern | ✅ Confirmed | CityResponseDTO uses `@JsonProperty("response")` on items field — same as all existing DTOs |
+| service-impl-pattern | ✅ Confirmed (with CAVEAT) | `@Service @RequiredArgsConstructor @Slf4j` + no `@Value` — injects `AirLabsClient` not `WebClient` directly |
+| controller-view-pattern | ✅ Confirmed (with CAVEAT) | `Mono<String>` return + `.doOnNext(model::addAttribute)` + `.thenReturn("cities")` |
+
+**CAVEATS FOUND — Cities-specific and project-wide**:
+
+1. **`service-impl-pattern.md` is outdated**: Pattern doc shows `private final WebClient webClient` + `@Value("${airlabs.api.key}")`. Actual implementation (Countries, Timezones, Cities) uses `private final AirLabsClient airLabsClient` with no `@Value` in service. The client layer (added in Countries feature) supersedes direct WebClient injection. Pattern doc should be updated.
+
+2. **`controller-view-pattern.md` is outdated**: Pattern doc shows `.block()` returning `String`. Actual implementation uses `Mono<String>` with `.doOnNext().thenReturn()`. Pattern doc should be updated to reflect reactive controller style.
+
+3. **`@RequestParam` underscore params (CI-019)**: No existing pattern documents the `name=` attribute requirement for URL params with underscores. This is a new constraint introduced by the Cities feature (first feature with underscore query params). Other features used single-word params: `?country=`, `?continent=`, `?code=`, `?name=`. Document this for future features.
+
+4. **Server-side vs client-side filter (AG-013)**: Cities is the first feature that ASSUMES server-side filtering without prior confirmation. Countries filtering is confirmed server-side. Timezones is confirmed client-side. Cities is in between — must verify.
+
+---
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+DEV AGENT — QUALITY GATE REPORT (Rev 4 — Cities NEW_FEATURE)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Date          : 2026-05-12
+Mode          : NEW_FEATURE
+Scope         : Cities Directory (F-011, F-012, F-013)
+Mission       : A — Code Analyzer (blueprint, no source files exist yet)
+
+### SECTION A — COMPLETENESS (All 7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| DQ-01 | Reactive Chain: CityServiceImpl (all 3 methods) | ✅ PASS | getAllCities/getCitiesByCountry/getCityByCode each documented with step-by-step chain; AirLabsClient extension blueprint included |
+| DQ-02 | Reactive chain has bug flags | ✅ PASS | CI-019 (RequestParam binding), CI-020 (server-side assumption), CI-021 (sort NPE), CI-022 (JSON key) all flagged inline in chains |
+| DQ-03 | All services in scope analyzed | ✅ PASS | CityServiceImpl + CitiesController + AirLabsClient extension all blueprinted |
+| DQ-04 | Data Transformation Matrix: City | ✅ PASS | 5 fields; @JsonProperty key concern (CI-022); Long for population; null-plan notes |
+| DQ-05 | All DTO fields mapped (incl. nullable warnings) | ✅ PASS | population Long null risk (free plan); city_name key uncertainty; all 5 fields with plan tier |
+| DQ-06 | Configuration analysis | ✅ PASS | 10MB buffer sufficient for cities; 25s timeout via AirLabsClient REQUEST_TIMEOUT; @Value without fallback confirmed |
+| DQ-07 | Issues Registry: CI-019 to CI-023 with ID/Severity/Location/Description/Fix | ✅ PASS | 5 new issues; updated cumulative total = 23 issues; severity summary updated |
+
+**Section A: 7/7**
+
+### SECTION B — QUALITY (≥5/7 must pass)
+
+| ID | Criterion | Result | Comment |
+|----|-----------|--------|---------|
+| DQ-08 | Severity classification accuracy | ✅ PASS | CI-019 HIGH (silent broken contract); CI-020 HIGH (wrong results, no error); CI-021 MEDIUM (NPE only if null name); CI-022 MEDIUM (silent null); CI-023 LOW (nav only) |
+| DQ-09 | DateTime/parse logic documented | ✅ PASS | N/A for Cities (no date parsing); population is Long not date |
+| DQ-10 | Dead code / unused fields identified | ✅ PASS | All 5 City fields used in model, template display, and sort; no dead fields in blueprint |
+| DQ-11 | BA cross-reference | ✅ PASS | BR-020 (sort) → CI-021; BR-023/BR-024 (uppercase) → CitiesController normalize; BR-025 (precedence) → controller branch; BR-026 (population N/A) → DTO Long nullable |
+| DQ-12 | Test coverage gap quantified | ✅ PASS | 0% → target 80%; 14 test scenarios listed with CI coverage column; AG-013 verify scenario included |
+| DQ-13 | All claims have code evidence | ✅ PASS | Every CI issue references blueprint method + code snippet; CI-019 shows explicit code fix |
+| DQ-14 | Patterns confirmed/updated with CAVEAT | ✅ PASS | All 4 patterns confirmed; 4 CAVEATs documented (stale pattern docs, RequestParam convention, server-side assumption) |
+
+**Section B: 7/7**
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total         : 14/14 PASS ✅
+
+Issues found  : 5 new (CI-019 to CI-023)
+  HIGH        : 2 — CI-019 (RequestParam binding), CI-020 (server-side filter assumption)
+  MEDIUM      : 2 — CI-021 (sort NPE), CI-022 (JSON key verification)
+  LOW         : 1 — CI-023 (NavBar updates)
+Running total : 23 issues (CI-001 to CI-023)
+
+Mandatory issues verified (Cities):
+  ✅ No hardcoded API key fallback (CI-001 lesson: AirLabsClient has no fallback)
+  ✅ No raw JSON dump at INFO (CI-002 lesson: only record count at debug)
+  ✅ Field names match data meaning (cityCode, cityName, countryCode all correct)
+  ✅ Null guard on dto.getResponse() (CI-014 lesson applied)
+  ✅ population declared as Long not Integer (CI-012 lesson applied)
+  ✅ @RequestParam underscore naming documented as CI-019 (new pattern risk)
+  ✅ Server-side filter assumption documented as CI-020 (AG-013 carry-over)
+  ✅ Sort NPE documented as CI-021 (new; same root cause as CI-016)
+  ✅ JSON key verification documented as CI-022 (new; specific to Cities)
+  ✅ Pattern docs outdated — CAVEATs documented in §5.2
+
+FAILED criteria : none
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+⏸ Awaiting APPROVED → Dev Agent Mission B (Cities implementation)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

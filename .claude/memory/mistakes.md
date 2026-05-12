@@ -77,6 +77,36 @@ GET `/flights` returns empty model — no initial data load. User must manually 
 
 ---
 
+## AMBIGUITIES FLAGGED DURING BA ANALYSIS
+
+**[2026-05-12] [MEDIUM] [Cities NEW_FEATURE — AirLabs /v9/cities]**
+`country_code` and `city_code` query params on `/v9/cities` assumed to be **server-side** filters (consistent with `/v9/countries` pattern). No existing CitiesServiceImpl exists to confirm. If AirLabs does not support server-side filtering for cities, CitiesServiceImpl must fetch the full dataset and filter in-memory — same pattern as Timezones.
+→ **Impact**: Architecture decision (BR-021, BR-022) may need revision after SA agent verifies API behavior.
+→ **Prevention**: SA agent / dev agent must test `/v9/cities?country_code=VN` live before implementing CitiesServiceImpl.
+
+---
+
+**[2026-05-12] [HIGH] [CitiesController (blueprint)]**
+CI-019: `@RequestParam` with underscore URL params (`country_code`, `city_code`) REQUIRES explicit `name=` attribute.
+`@RequestParam(name = "country_code", required = false) String countryCode` — without `name=`, Spring binds `?countryCode=` not `?country_code=`, silently breaking the API contract.
+→ **Impact**: All city filter calls would fail silently (no filter applied, no error shown).
+→ **Prevention**: Any URL param with underscores MUST use `name=` in `@RequestParam`.
+
+**[2026-05-12] [HIGH] [CityServiceImpl + AirLabsClient (blueprint)]**
+CI-020: AirLabs `/v9/cities?country_code=` and `?city_code=` server-side filter params are ASSUMED — not verified from live API. If AirLabs ignores these params, full dataset returned silently.
+→ **Impact**: Wrong results displayed (all cities instead of filtered) with no error.
+→ **Prevention**: Verify on first integration test. Fallback: client-side in-memory filter.
+
+**[2026-05-12] [MEDIUM] [CityServiceImpl sort comparator (blueprint)]**
+CI-021: `Comparator.comparing(City::getCityName)` throws NPE if cityName is null.
+→ **Fix**: Use `Comparator.comparing(City::getCityName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))`.
+
+**[2026-05-12] [MEDIUM] [CityResponseDTO @JsonProperty (blueprint)]**
+CI-022: JSON key for city name assumed to be `city_name` — AirLabs may use `name`. Wrong `@JsonProperty` = silent null names in entire UI.
+→ **Prevention**: Verify `city_name` vs `name` on first integration test.
+
+---
+
 ## PATTERN TO AVOID
 
 When adding new service methods:
